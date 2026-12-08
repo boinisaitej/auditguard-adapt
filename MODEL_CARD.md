@@ -142,4 +142,4 @@ Always validate the output with `AuditReport.model_validate_json` before acting 
 
 Everything is in the repository: `generate_seeds.py` (fixed seed `20261208`), `adaption_pipeline.py`
 (Adaption run ids in `artifacts/adaption_state.json`), `eval_benchmark.py` and `export_and_publish.py`.
-Code: https://github.com/boinisaitej/auditguard-adapt · Kaggle: _TODO_ · GGUF: _TODO_
+Code: https://github.com/boinisaitej/auditguard-adapt · Data: https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data · Kaggle: _TODO_ · GGUF: _TODO_

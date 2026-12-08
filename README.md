@@ -7,6 +7,8 @@ compliant redline for each.
 
 Built for the Adaption Adaptive Intelligence Challenge (Forge → Blueprint → AutoScientist → Visualize → release).
 
+**Data:** [boinisaitej/auditguard-adapt-data](https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data) (synthetic; regenerate holdout + seeds with `python generate_seeds.py`).
+
 ## Layout
 
 | File | Purpose |

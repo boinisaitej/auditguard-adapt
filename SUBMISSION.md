@@ -10,6 +10,7 @@ Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST →
 | Hugging Face (weights) | https://huggingface.co/boinisaitej/auditguard-adapt-4b |
 | Hugging Face (GGUF, offline) | https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF |
 | Kaggle | https://www.kaggle.com/models/saitejboini/auditguard-adapt |
+| Dataset | https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data |
 | Project repository | https://github.com/boinisaitej/auditguard-adapt |
 | Supporting resources | Model card (HF README), `results/final/benchmark.md`, Adaption Visualize Collection link: TODO |
 
