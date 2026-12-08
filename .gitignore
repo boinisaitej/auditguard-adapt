@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.pytest_cache/
+
+# Generated artefacts
+results/*
+!results/.gitkeep
+artifacts/
+*.gguf
+*.safetensors
+*.bin
+
+# Keep final, reproducibility-relevant results in the repo
+!results/final/
+results/final/*
+!results/final/benchmark.md
+!results/final/summary.json
+!results/baseline/
+results/baseline/*
+!results/baseline/benchmark.md
+!results/baseline/summary.json
+!STATUS.md
+
+# Datasets are synthetic but full of fake keys/PII by design: hosted on Hugging Face, not GitHub.
+# Regenerate holdout + seeds exactly with `python generate_seeds.py` (fixed seed).
+data/*.jsonl

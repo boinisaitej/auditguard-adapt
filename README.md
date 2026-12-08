@@ -1,0 +1,51 @@
+# AuditGuard-Adapt
+
+A compact fine-tuned LLM that reads a vendor contract clause (DPDP Act 2023 / enterprise SLA) or a
+production incident log and returns **one strict JSON object**: the text with all PII and credentials
+redacted, the exact rules it breaks from a fixed 10-rule rulebook, grounded evidence quotes and a
+compliant redline for each.
+
+Built for the Adaption Adaptive Intelligence Challenge (Forge → Blueprint → AutoScientist → Visualize → release).
+
+## Layout
+
+| File | Purpose |
+|---|---|
+| `schema.py` | `AuditReport` / `ViolationItem` contract, `POLICY_RULEBOOK` (10 rules), reference PII redactor, `EvalRecord` |
+| `prompts.py` | Canonical prompt shared by training seeds and evaluation |
+| `eval_benchmark.py` | Multi-model benchmark harness (HF, Ollama, OpenAI-compatible, saved predictions) |
+| `generate_seeds.py` | `data/holdout_eval.jsonl` (250) + `data/adaption_seeds.jsonl` (100), template-disjoint, self-checked |
+| `adaption_pipeline.py` | Adaption SDK: upload seeds → Adaptive Data (Blueprint + Expand) → quality gate → AutoScientist → checkpoint |
+| `export_and_publish.py` | LoRA merge, GGUF Q4_K_M, offline verification, HF + Kaggle upload (dry run unless `--yes`) |
+| `export_sheets.py` | CSVs in `results/sheets/` for Google Sheets review |
+| `MODEL_CARD.md` | Release model card (published as the HF README) |
+
+## Quickstart
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+pytest -q                                            # harness self-tests, no GPU needed
+
+python generate_seeds.py
+python eval_benchmark.py --model regex --model oracle                       # sanity: oracle must be 100%
+python eval_benchmark.py --model Qwen/Qwen2.5-1.5B-Instruct \
+                         --model ollama:auditguard-adapt:q4_k_m             # baseline vs fine-tuned
+```
+
+## Metrics
+
+All computed with greedy decoding (temperature 0.0). Unparseable outputs count as zero violations
+predicted and **every** PII value leaked, so a model cannot gain by failing to answer.
+
+| Metric | Definition |
+|---|---|
+| JSON Schema Validity | Output (one optional wrapping code fence tolerated) passes strict `AuditReport` validation |
+| Violation F1 | Micro-F1 over per-document `rule_id` sets (exact id match) |
+| PII Redaction Recall | Share of ground-truth PII values absent from **everything the model emits** (`redacted_text`, evidence quotes, redlines), also catching re-spaced/re-punctuated variants |
+| Evidence Grounding | Share of predicted `evidence_quote`s that are exact substrings of the model's own `redacted_text` |
+| Zero-Leak Rows | Documents with no ground-truth leak **and** no residual regex-detectable PII copied from the input |
+| Exact Rule-Set Match / Verdict Acc. | Document-level rule-set equality / `is_compliant` accuracy |
+
+Per-row failures (`missed_rule:SLA-02`, `pii_leak:AADHAAR`, `ungrounded_evidence`, ...) go to
+`results/failures.jsonl` for failure-cluster analysis (and upload to Adaption Visualize).

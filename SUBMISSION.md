@@ -1,0 +1,53 @@
+# HackCulture submission: AuditGuard-Adapt
+
+Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST → 17 Dec 23:59 IST**;
+**cannot be edited after submitting**, so submit only when every `TODO` below is filled).
+
+## Links
+
+| Field | Value |
+|---|---|
+| Hugging Face (weights) | https://huggingface.co/boinisaitej/auditguard-adapt-4b |
+| Hugging Face (GGUF, offline) | https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF |
+| Kaggle | https://www.kaggle.com/models/saitejboini/auditguard-adapt |
+| Project repository | https://github.com/boinisaitej/auditguard-adapt |
+| Supporting resources | Model card (HF README), `results/final/benchmark.md`, Adaption Visualize Collection link: TODO |
+
+## Idea description (paste as-is)
+
+**AuditGuard-Adapt** is a compact (4B, runs offline as a 2.7 GB 4-bit GGUF) compliance auditor for Indian
+enterprises. It reads a raw vendor contract clause or a production incident log and returns one strictly valid
+JSON report:
+
+- the text with every Aadhaar, PAN, UPI ID, email, phone, IP, API key and password redacted (including
+  obfuscated forms like "name dot surname at domain dot in"),
+- the exact rules broken from a fixed 10-rule rulebook derived from the DPDP Act 2023, DPDP Rules 2025 and
+  enterprise SLA/security practice,
+- a verbatim evidence quote for each violation and a compliant redline.
+
+**Why it matters.** Reviewing contracts and logs under the DPDP Act is slow, and pasting logs that contain
+Aadhaar numbers or live keys into a hosted LLM is itself a breach. AuditGuard-Adapt does the review locally, and
+every output is machine-checkable.
+
+**How we used Adaption.**
+- *Adaptive Data (Forge + Blueprint + Expand):* 100 hand-designed seeds were expanded to 2,100 rows, with the
+  full rulebook as the Blueprint.
+- *Quality gate:* every generated row was checked for strict schema, zero residual PII, evidence grounding,
+  verbatim-faithful redaction and rulebook consistency. The gate found and fixed real issues in the generated
+  data: 1,747 doubled documents, 763 evidence quotes that leaked raw PII (re-redacted exactly), and 146
+  labels contradicting the rulebook (rejected). 2,193 clean rows were kept.
+- *AutoScientist:* LoRA SFT of Qwen3.5-4B, 3 iterations, loss on the answer only.
+- *Visualize:* TODO (one sentence on the insight + Collection link).
+
+**Results** (250-document holdout, never trained on, phrasing templates disjoint from training, temperature 0):
+
+| Model | JSON valid | Violation F1 | PII recall* | Evidence grounding |
+|---|---:|---:|---:|---:|
+| Regex redactor | 100.0% | 0.0% | TODO | n/a |
+| Qwen3.5-4B base (Q4_K_M) | TODO | TODO | TODO | TODO |
+| **AuditGuard-Adapt-4B (Q4_K_M)** | TODO | TODO | TODO | TODO |
+
+\*PII leakage is measured over everything the model emits, including evidence quotes, not only the redacted text.
+
+**Reproducible:** `generate_seeds.py` (fixed seed) → `adaption_pipeline.py` → `eval_benchmark.py` →
+`export_and_publish.py`. All 39 tests pass.
