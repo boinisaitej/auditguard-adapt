@@ -98,6 +98,9 @@ show(audit(ok))
 """),
         md("## Score it on held-out documents\nThe same benchmark used for the model card, on a 25-document slice of the 250-document holdout (never seen in training). The full run is in `results/final/benchmark.md` in the repo."),
         code(f"""
+# free the demo copy of the model: the benchmark below loads its own
+import gc
+del model; gc.collect(); torch.cuda.empty_cache()
 from huggingface_hub import hf_hub_download
 holdout = hf_hub_download("{DATA}", "holdout_eval.jsonl", repo_type="dataset")
 %cd /kaggle/working/auditguard-adapt
