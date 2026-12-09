@@ -366,7 +366,7 @@ def narrate(indices: list[int]) -> None:
     ps.write_text(
         "Add-Type -AssemblyName System.Speech\n"
         "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
-        "try { $s.SelectVoice('Microsoft Zira Desktop') } catch {}\n"
+        "try { $s.SelectVoice('Microsoft David Desktop') } catch {}\n"
         "$s.Rate = 0\n"
         f"foreach ($i in @({','.join(str(i) for i in indices)})) {{\n"
         "  $n = '{0:D2}' -f $i\n"
@@ -460,7 +460,7 @@ def export_linkedin() -> None:
         ps = BUILD / "tts_li.ps1"
         ps.write_text(
             "Add-Type -AssemblyName System.Speech\n$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
-            "try { $s.SelectVoice('Microsoft Zira Desktop') } catch {}\n"
+            "try { $s.SelectVoice('Microsoft David Desktop') } catch {}\n"
             f"foreach ($i in 0..{len(scenes) - 1}) {{\n  $n = '{{0:D2}}' -f $i\n"
             f"  $t = Get-Content -Raw -Encoding UTF8 -Path ('{BUILD}\\li' + $n + '.txt')\n"
             f"  $s.SetOutputToWaveFile(('{BUILD}\\li' + $n + '.wav'))\n  $s.Speak($t)\n}}\n$s.SetOutputToNull()\n",
