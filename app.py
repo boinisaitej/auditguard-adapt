@@ -88,11 +88,12 @@ PAGE = r"""<!DOCTYPE html>
   <section class="card" id="out"><h2>Report</h2><p class="muted">Results appear here. All data shown in the examples is synthetic.</p></section>
   <section class="card wide">
     <h2>Files &amp; folders</h2>
-    <div class="drop" id="drop">Drop files here, or choose: PDF (with a text layer), .txt, .log, .md, code and config files, or a whole folder / repo.
+    <div class="drop" id="drop">Drop files here, or choose: PDF (with a text layer), Word .docx, .txt, .log, .md, code and config files, or a whole folder / repo.
       <div class="row" style="justify-content:center">
         <label class="btn">Choose files<input type="file" id="files" multiple></label>
         <label class="btn">Choose folder<input type="file" id="folder" webkitdirectory></label>
         <button id="bulk" disabled>Audit files</button>
+        <button id="stop" class="ghost" style="display:none">Stop</button>
       </div>
       <div id="picked" class="muted" style="margin-top:8px">No files chosen.</div>
     </div>
@@ -151,7 +152,8 @@ $("bulk").onclick = async () => {
     for (const f of picked) files.push({path: f.webkitRelativePath || f.name, data: b64(await f.arrayBuffer())});
     const r = await fetch("/bulk", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({files})});
     const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
-    await poll(d.job);
+    $("stop").style.display = ""; $("stop").onclick = () => { fetch("/job/" + d.job + "/cancel", {method: "POST"}); $("stop").textContent = "Stopping..."; };
+    try { await poll(d.job); } finally { $("stop").style.display = "none"; $("stop").textContent = "Stop"; }
   } catch (e) {
     out.innerHTML = `<p class="bad">Error: ${esc(String(e.message || e))}</p>`;
   } finally { $("bulk").disabled = !picked.length; }
@@ -175,13 +177,16 @@ function showBulk(d, job) {
   const rows = d.findings.map((f) => `<tr><td>${esc(f.source)}</td><td>${f.page ?? ""}</td><td>${f.lines}</td>
       <td><b>${f.rule_id}</b></td><td><span class="sev ${f.severity}">${f.severity}</span></td>
       <td><code>${tags(f.evidence_quote)}</code></td><td>${esc(f.suggested_redline)}</td></tr>`).join("");
-  $("bulkout").innerHTML = `
+  const skipped = s.skipped_files.length ? `<details open><summary>${s.skipped_files.length} file(s) not audited</summary>
+    <table><tr><th>File</th><th>Reason</th></tr>${s.skipped_files.map((x) => `<tr><td>${esc(x.file)}</td><td>${esc(x.reason)}</td></tr>`).join("")}</table></details>` : "";
+  const note = s.cancelled ? `<p class="bad">Stopped early: ${s.pieces_cancelled} piece(s) not audited. Results below cover the audited part only.</p>` : "";
+  $("bulkout").innerHTML = note + `
     <div class="verdict ${s.violations ? "bad" : "ok"}">${s.violations ? `${s.violations} violation(s) in ${s.files_with_violations.length} file(s)` : "No violations found"}</div>
-    <p class="muted">${s.files} file(s) · ${s.pieces_total} pieces · ${s.pieces_audited} audited · ${s.pieces_skipped} skipped by the pre-filter (no PII, no risk words) · ${s.pieces_error} errors · ${s.seconds.toFixed(0)} s</p>
+    <p class="muted">${s.files} file(s) · ${s.pieces_total} pieces · ${s.pieces_audited} audited · ${s.pieces_skipped} skipped by the pre-filter (no PII, no risk words) · ${s.pieces_error} errors${s.duplicates_reused ? ` · ${s.duplicates_reused} duplicate(s) reused` : ""} · ${s.seconds.toFixed(0)} s</p>
     <div class="chips">${chips}</div>
     <div class="row"><a href="/job/${job}/csv" download="auditguard-report.csv"><button class="ghost">Download CSV</button></a>
       <a href="/job/${job}/json" download="auditguard-report.json"><button class="ghost">Download JSON</button></a></div>
-    ${rows ? `<table><tr><th>File</th><th>Page</th><th>Lines</th><th>Rule</th><th>Severity</th><th>Evidence (redacted)</th><th>Fix</th></tr>${rows}</table>` : ""}`;
+    ${rows ? `<table><tr><th>File</th><th>Page</th><th>Lines</th><th>Rule</th><th>Severity</th><th>Evidence (redacted)</th><th>Fix</th></tr>${rows}</table>` : ""}${skipped}`;
 }
 </script></body></html>"""
 
@@ -201,6 +206,7 @@ def _run_job(job_id: str, tmp: tempfile.TemporaryDirectory, model: str, url: str
 
     try:
         summary, results, findings = run_bulk([Path(tmp.name)], model, url, progress=progress,
+                                              cancelled=lambda: job.get("cancel", False),
                                               log=lambda m: job.update(message=m) if "pieces from" in m else None)  # fmt: skip
         summary["inputs"] = ["(uploaded files)"]
         job.update(state="done", summary=summary, findings=[asdict(f) for f in findings],
@@ -247,12 +253,17 @@ def make_handler(model: str, url: str, public: bool = False) -> type[BaseHTTPReq
                 if len(parts) == 4 and parts[3] == "json" and job["state"] == "done":
                     body = {"summary": job["summary"], "pieces": job["pieces"]}
                     return self._send(200, json.dumps(body, indent=2, ensure_ascii=False).encode("utf-8"), "application/json")
-                return self._json(200, {k: v for k, v in job.items() if k not in ("csv", "pieces")})
+                return self._json(200, {k: v for k, v in job.items() if k not in ("csv", "pieces", "cancel")})
             self._send(200, page, "text/html; charset=utf-8")
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path == "/bulk":
                 return self._bulk()
+            if self.path.startswith("/job/") and self.path.endswith("/cancel"):
+                job = JOBS.get(self.path.split("/")[2])
+                if job is not None:
+                    job["cancel"] = True
+                return self._json(200, {"ok": job is not None})
             if self.path != "/audit":
                 return self._send(404, b"{}", "application/json")
             try:

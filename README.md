@@ -34,7 +34,11 @@ Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve +
   is split into clause/log-sized pieces (the size the model was trained on), each piece is audited, and you get one
   report (`report.json` + `report.csv` with file, page and line for every finding; evidence stays redacted).
   On the samples in `examples/` (a 10-clause contract PDF and a small repo) it finds all 10 planted violations,
-  with no false alarms, in 91 s on a 4 GB laptop GPU. Scanned PDFs need OCR first (e.g. `ocrmypdf`).
+  with no false alarms, in 91 s on a 4 GB laptop GPU.
+  Reads PDF (text layer), Word `.docx`, text, logs, code and config (text files up to 20 MB each; web upload up to
+  25 MB / 500 files). Identical pieces (repeated log blocks) are audited once; a broken or unsupported file is
+  listed as skipped with the reason instead of stopping the run; a long web-app audit can be stopped and still
+  reports what it finished. Scanned PDFs need OCR first (e.g. `ocrmypdf`).
 * **Explainer video:** `python video/make_video.py` builds the start-to-end walkthrough.
 
 ## Quickstart

@@ -34,14 +34,22 @@ DEMOS = {
 }
 
 
-def audit(document: str, model: str, url: str) -> tuple[AuditReport, float]:
+def audit(document: str, model: str, url: str, retries: int = 1) -> tuple[AuditReport, float]:
+    """One document -> validated AuditReport. Retries once on a network hiccup or an invalid answer."""
     body = {"model": model, "messages": build_messages(document), "stream": False, "think": False,
+            "keep_alive": "30m",  # keep the model loaded between audits (default unloads after 5 min)
             "options": {"temperature": 0, "num_ctx": 8192}}  # fmt: skip
     req = urllib.request.Request(f"{url}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     t0 = time.time()
-    with urllib.request.urlopen(req, timeout=600) as r:
-        text = json.loads(r.read())["message"]["content"]
-    return AuditReport.model_validate_json(text), time.time() - t0
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:
+                text = json.loads(r.read())["message"]["content"]
+            return AuditReport.model_validate_json(text), time.time() - t0
+        except (OSError, ValueError):  # URLError/timeout are OSError; JSON/schema errors are ValueError
+            if attempt == retries:
+                raise
+    raise AssertionError("unreachable")
 
 
 def main() -> None:

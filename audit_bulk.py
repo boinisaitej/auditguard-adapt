@@ -36,9 +36,11 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cach
 TEXT_EXT = {".txt", ".log", ".md", ".rst", ".csv", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf",
             ".env", ".properties", ".xml", ".html", ".py", ".js", ".ts", ".java", ".go", ".rb", ".php", ".cs", ".sh",
             ".ps1", ".sql", ".tf", ".dockerfile", ""}  # fmt: skip
-MAX_FILE_BYTES = 2_000_000
+MAX_FILE_BYTES = 20_000_000  # text/log/code files; bigger ones are listed as skipped
 CHUNK_CHARS = 1400
 MIN_CLAUSE_CHARS = 120
+# documents a user may expect us to read: reported when skipped (other unsupported files, e.g. images, are ignored quietly)
+OFFICE_EXT = {".doc", ".xlsx", ".xls", ".pptx", ".ppt", ".odt", ".rtf", ".pages", ".png", ".jpg", ".jpeg", ".tiff"}
 
 RISK_WORDS = re.compile(
     r"password|passwd|secret|token|api[_-]?key|bearer|private[_ ]key|http://|verify\s*=\s*false|ssl|tls|"
@@ -93,32 +95,57 @@ def read_pdf(path: Path) -> list[tuple[int, str]]:
     from pypdf import PdfReader
 
     pages = [(i + 1, (p.extract_text() or "")) for i, p in enumerate(PdfReader(str(path)).pages)]
-    if not any(t.strip() for _, t in pages):
-        print(f"  ! {path}: no text layer (scanned PDF?). OCR it first, e.g. with ocrmypdf.", file=sys.stderr)
     return pages
 
 
-def is_text_file(path: Path) -> bool:
-    if path.suffix.lower() not in TEXT_EXT and path.name.lower() not in {"dockerfile", "makefile"}:
-        return False
+def read_docx(path: Path) -> str:
+    """Word .docx text with the standard library: paragraphs from word/document.xml."""
+    import zipfile
+    from xml.etree import ElementTree as ET
+
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    with zipfile.ZipFile(path) as z:
+        root = ET.fromstring(z.read("word/document.xml"))
+    paras = ["".join(t.text or "" for t in p.iter(ns + "t")) for p in root.iter(ns + "p")]
+    return "\n".join(paras)
+
+
+def skip_reason(path: Path) -> str | None:
+    """None if we can audit the file, else a short human reason."""
+    ext = path.suffix.lower()
+    if ext in (".pdf", ".docx"):
+        return None
+    if ext not in TEXT_EXT and path.name.lower() not in {"dockerfile", "makefile"}:
+        return "unsupported type: save it as PDF or text first" if ext in OFFICE_EXT else "unsupported type"
     try:
         if path.stat().st_size > MAX_FILE_BYTES:
-            return False
-        return b"\x00" not in path.open("rb").read(4096)
-    except OSError:
-        return False
+            return f"too large ({path.stat().st_size / 1e6:.0f} MB > {MAX_FILE_BYTES / 1e6:.0f} MB)"
+        if b"\x00" in path.open("rb").read(4096):
+            return "binary file"
+    except OSError as e:
+        return f"unreadable ({type(e).__name__})"
+    return None
+
+
+def walk(root: Path) -> tuple[list[Path], list[dict]]:
+    """Files to audit under root, plus the files skipped and why (silent skips hide gaps in an audit)."""
+    if root.is_file():
+        reason = skip_reason(root)
+        return ([], [{"file": root.name, "reason": reason}]) if reason else ([root], [])
+    out, skipped = [], []
+    for p in sorted(root.rglob("*")):
+        if any(part in SKIP_DIRS for part in p.relative_to(root).parts[:-1]) or not p.is_file():
+            continue
+        reason = skip_reason(p)
+        if reason is None:
+            out.append(p)
+        elif reason != "unsupported type":
+            skipped.append({"file": str(p.relative_to(root)), "reason": reason})  # worth telling the user
+    return out, skipped
 
 
 def iter_files(root: Path) -> list[Path]:
-    if root.is_file():
-        return [root]
-    out = []
-    for p in sorted(root.rglob("*")):
-        if any(part in SKIP_DIRS for part in p.relative_to(root).parts[:-1]):
-            continue
-        if p.is_file() and (p.suffix.lower() == ".pdf" or is_text_file(p)):
-            out.append(p)
-    return out
+    return walk(root)[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -188,6 +215,8 @@ def pieces_for(path: Path, root: Path) -> list[Piece]:
         for page, text in read_pdf(path):
             out += split_lines(name, text, page) if looks_like_log(text) else split_clauses(name, text, page)
         return out
+    if path.suffix.lower() == ".docx":
+        return split_clauses(name, read_docx(path))
     text = path.read_text(encoding="utf-8", errors="replace")
     prose = path.suffix.lower() in {".txt", ".md", ".rst", ".html", ""} and not looks_like_log(text)
     return split_clauses(name, text) if prose else split_lines(name, text)
@@ -197,18 +226,37 @@ def suspicious(piece: Piece) -> bool:
     return bool(scan_pii(piece.text)) or bool(RISK_WORDS.search(piece.text))
 
 
-def collect_pieces(paths: list[Path]) -> list[Piece]:
+def collect_pieces(paths: list[Path]) -> tuple[list[Piece], list[dict]]:
+    """All pieces, plus skipped files with reasons. A broken file is skipped, never fatal."""
     pieces: list[Piece] = []
+    skipped: list[dict] = []
     for root in paths:
-        for f in iter_files(root):
-            pieces += pieces_for(f, root)
-    return pieces
+        files, sk = walk(root)
+        skipped += sk
+        for f in files:
+            name = str(f.relative_to(root)) if root.is_dir() else f.name
+            try:
+                got = pieces_for(f, root)
+            except Exception as e:  # corrupt / encrypted PDF, broken .docx, ...
+                skipped.append({"file": name, "reason": f"could not read ({type(e).__name__})"})
+                continue
+            if not got and f.suffix.lower() == ".pdf":
+                skipped.append({"file": name, "reason": "no text layer (scanned PDF?): OCR it first, e.g. ocrmypdf"})
+            pieces += got
+    return pieces, skipped
 
 
 def run_bulk(paths: list[Path], model: str, ollama_url: str, *, audit_all: bool = False, limit: int | None = None,
-             log=lambda *_: None, progress=lambda done, total, loc: None):  # fmt: skip
-    """Split every input into pieces, audit them, return (summary, piece results, findings)."""
-    pieces = collect_pieces(paths)
+             log=lambda *_: None, progress=lambda done, total, loc: None, cancelled=lambda: False):  # fmt: skip
+    """Split every input into pieces, audit them, return (summary, piece results, findings).
+
+    Identical pieces (repeated log blocks, copied clauses) are audited once and the result reused.
+    """
+    pieces, skipped_files = collect_pieces(paths)
+    for s in skipped_files:
+        log(f"  - skipped {s['file']}: {s['reason']}")
+    cache: dict[str, tuple] = {}
+    stopped = False
     todo = [p for p in pieces if audit_all or suspicious(p)]
     if limit:
         todo = todo[:limit]
@@ -225,8 +273,17 @@ def run_bulk(paths: list[Path], model: str, ollama_url: str, *, audit_all: bool 
             results.append(PieceResult(p.source, p.page, lines, "skipped"))
             continue
         loc = f"{p.source}{f' p{p.page}' if p.page else ''}:{lines}"
+        if stopped or cancelled():
+            stopped = True
+            results.append(PieceResult(p.source, p.page, lines, "cancelled"))
+            continue
+        key = " ".join(p.text.split())
         try:
-            report, secs = audit(p.text, model, ollama_url)
+            if key in cache:
+                report, secs = cache[key][0], 0.0
+            else:
+                report, secs = audit(p.text, model, ollama_url)
+                cache[key] = (report,)
         except Exception as e:  # keep going: one bad piece must not stop a repo scan
             results.append(PieceResult(p.source, p.page, lines, "error", error=f"{type(e).__name__}: {e}"[:300]))
             log(f"  ! {loc}: {type(e).__name__}")
@@ -240,6 +297,10 @@ def run_bulk(paths: list[Path], model: str, ollama_url: str, *, audit_all: bool 
                 f"{', '.join(v['rule_id'] for v in vs) or 'ok'}  ({secs:.0f}s)")  # fmt: skip
         progress(sum(r.status not in ("skipped",) for r in results), len(todo), loc)
     summary = {
+        "cancelled": stopped,
+        "skipped_files": skipped_files,
+        "pieces_cancelled": sum(r.status == "cancelled" for r in results),
+        "duplicates_reused": sum(r.status == "audited" and r.seconds == 0.0 for r in results),
         "inputs": [str(x) for x in paths],
         "files": len({p.source for p in pieces}),
         "pieces_total": len(pieces),
