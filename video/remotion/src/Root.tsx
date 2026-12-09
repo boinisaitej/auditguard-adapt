@@ -1,6 +1,7 @@
 import { Composition, staticFile } from "remotion";
 import { Explainer, type VideoData } from "./Explainer";
 import { LinkedIn, type LiData } from "./LinkedIn";
+import { DemoVideo, type DemoData } from "./DemoVideo";
 
 const FPS = 30;
 
@@ -32,6 +33,20 @@ export const RemotionRoot: React.FC = () => (
       defaultProps={{ data: null as LiData | null }}
       calculateMetadata={async () => {
         const data: LiData = await fetch(staticFile("linkedin.json")).then((r) => r.json());
+        return { durationInFrames: framesOf(data.scenes), props: { data } };
+      }}
+    />
+    {/* demo.json is written by `python video/record_demo.py` + `python video/make_demo_video.py` */}
+    <Composition
+      id="DemoVideo"
+      component={DemoVideo}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={FPS * 60}
+      defaultProps={{ data: null as DemoData | null }}
+      calculateMetadata={async () => {
+        const data: DemoData = await fetch(staticFile("demo.json")).then((r) => r.json());
         return { durationInFrames: framesOf(data.scenes), props: { data } };
       }}
     />
