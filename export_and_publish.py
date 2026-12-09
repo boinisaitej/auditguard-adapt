@@ -88,9 +88,12 @@ def step_merge(args: argparse.Namespace) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def _quantize_bin(llama_cpp: Path) -> Path:
+def _quantize_bin(llama_cpp: Path, explicit: str | None = None) -> Path:
+    if explicit:
+        return Path(explicit)
     names = ["llama-quantize.exe", "llama-quantize"]
-    for d in [llama_cpp / "build" / "bin" / "Release", llama_cpp / "build" / "bin", llama_cpp]:
+    for d in [llama_cpp / "build" / "bin" / "Release", llama_cpp / "build" / "bin", llama_cpp,
+              llama_cpp.parent / "llama-bin"]:
         for n in names:
             if (d / n).exists():
                 return d / n
@@ -106,20 +109,12 @@ def _ollama() -> str:
     return str(OLLAMA_EXE) if OLLAMA_EXE.exists() else (shutil.which("ollama") or "ollama")
 
 
-def _ollama_blob(model: str) -> Path:
-    """Path of the quantized weights blob behind an Ollama model."""
-    out = subprocess.run([_ollama(), "show", "--modelfile", model], capture_output=True, text=True, check=True).stdout
-    for line in out.splitlines():
-        if line.startswith("FROM ") and "sha256" in line:
-            return Path(line[5:].strip())
-    sys.exit(f"could not locate the weights blob for {model}")
-
-
 def step_gguf(args: argparse.Namespace) -> None:
-    """HF safetensors -> F16 GGUF (llama.cpp converter) -> Q4_K_M.
+    """HF safetensors -> F16 GGUF (llama.cpp converter) -> Q4_K_M (llama-quantize) -> Ollama model.
 
-    Quantizer: 'ollama' (default; `ollama create --quantize`, no native build needed) or
-    'llama-quantize' (llama.cpp binary). Both produce a standard llama.cpp GGUF.
+    Note: Ollama's own `create --quantize` cannot produce GGUF K-quants (it quantizes only
+    safetensors imports, into int4/int8/fp4 formats), so llama.cpp's llama-quantize is required.
+    Official Windows builds: https://github.com/ggml-org/llama.cpp/releases (llama-*-bin-win-cpu-x64.zip).
     """
     llama_cpp = Path(args.llama_cpp)
     converter = llama_cpp / "convert_hf_to_gguf.py"
@@ -128,21 +123,14 @@ def step_gguf(args: argparse.Namespace) -> None:
     GGUF_DIR.mkdir(parents=True, exist_ok=True)
     f16 = GGUF_DIR / f"{args.name}-F16.gguf"
     q4 = GGUF_DIR / f"{args.name}-{args.quant}.gguf"
-    run([sys.executable, str(converter), str(MERGED), "--outfile", str(f16), "--outtype", "f16"])
-
-    if args.quantizer == "llama-quantize":
-        run([str(_quantize_bin(llama_cpp)), str(f16), str(q4), args.quant])
-    else:
-        staging = GGUF_DIR / "Modelfile.f16"
-        staging.write_text(f"FROM ./{f16.name}\nPARAMETER temperature 0\nPARAMETER num_ctx 8192\n", encoding="utf-8")
-        run([_ollama(), "create", args.ollama_name, "--quantize", args.quant.lower(), "-f", str(staging)])
-        shutil.copyfile(_ollama_blob(args.ollama_name), q4)
-        staging.unlink()
+    if not f16.exists():
+        run([sys.executable, str(converter), str(MERGED), "--outfile", str(f16), "--outtype", "f16"])
+    run([str(_quantize_bin(llama_cpp, args.quantize_bin)), str(f16), str(q4), args.quant])
     if not args.keep_f16:
         f16.unlink()
-    (GGUF_DIR / "Modelfile").write_text(
-        f"FROM ./{q4.name}\nPARAMETER temperature 0\nPARAMETER num_ctx 8192\n", encoding="utf-8"
-    )
+    modelfile = GGUF_DIR / "Modelfile"
+    modelfile.write_text(f"FROM ./{q4.name}\nPARAMETER temperature 0\nPARAMETER num_ctx 8192\n", encoding="utf-8")
+    run([_ollama(), "create", args.ollama_name, "-f", str(modelfile)])
     print(f"GGUF -> {q4} ({q4.stat().st_size / 1e9:.2f} GB); Ollama model: {args.ollama_name}")
 
 
@@ -271,7 +259,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--llama-cpp", default="../llama.cpp")
     p.add_argument("--quant", default="Q4_K_M")
     p.add_argument("--keep-f16", action="store_true")
-    p.add_argument("--quantizer", choices=["ollama", "llama-quantize"], default="ollama")
+    p.add_argument("--quantize-bin", help="path to llama-quantize(.exe); default: search under --llama-cpp and ../llama-bin")
     p.add_argument("--ollama-name", default="auditguard-adapt")
     p.add_argument("--no-think", action="store_true", help="send think=false to Ollama during verify")
     p.add_argument("--data", default="data/holdout_eval.jsonl")

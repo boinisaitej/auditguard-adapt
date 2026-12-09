@@ -73,7 +73,9 @@ IP-only logs), 35 multi-PII, 16 with obfuscated PII, and 60 with several violati
 | Setting | Value |
 |---|---|
 | Base model | `Qwen/Qwen3.5-4B` |
-| Method | `instruction` (SFT), LoRA, `train_on_inputs=false` |
+| Method | `instruction` (SFT), LoRA r=32 / alpha=64 on all attention + MLP projections of the language model (vision tower untouched), `train_on_inputs=false` |
+| Schedule | 4 epochs, 96 optimizer steps on 2,193 rows |
+| Loss | train 0.275 → **0.018**; held-out eval loss **0.059** (`trainer_state.json`) |
 | Iterations / target win-rate | <!-- RUN:iters -->_TODO_<!-- /RUN --> / 0.8 |
 | Best win-rate | <!-- RUN:winrate -->_TODO_<!-- /RUN --> |
 | Best hyperparameters | <!-- RUN:hparams -->_TODO_<!-- /RUN --> |
