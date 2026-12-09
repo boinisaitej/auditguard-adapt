@@ -194,6 +194,37 @@ def _record_published(**links: str) -> None:
     state_path.write_text(json.dumps(state, indent=2))
 
 
+def _kaggle_create_model(handle: str, private: bool) -> None:
+    """Create the Kaggle model page up front with a proper title and the model card.
+
+    kagglehub.model_upload would otherwise create it *private*, titled with the bare slug.
+    Does nothing if the model already exists."""
+    from kagglehub.clients import build_kaggle_client
+    from kagglehub.exceptions import KaggleApiHTTPError, handle_call, handle_mutate_call
+    from kagglesdk.models.types.model_api_service import ApiCreateModelRequest, ApiGetModelRequest
+
+    owner, slug = handle.split("/", 1)
+    with build_kaggle_client() as api:
+        try:
+            get = ApiGetModelRequest()
+            get.owner_slug, get.model_slug = owner, slug
+            handle_call(lambda: api.models.model_api_client.get_model(get))
+            print(f"Kaggle model {handle} exists")
+            return
+        except KaggleApiHTTPError:
+            pass
+        card = Path("MODEL_CARD.md").read_text(encoding="utf-8")
+        body = card.split("---", 2)[2].strip() if card.startswith("---") else card  # drop HF front matter
+        req = ApiCreateModelRequest()
+        req.owner_slug, req.slug = owner, slug
+        req.title = "AuditGuard-Adapt-4B"
+        req.subtitle = "Offline DPDP / SLA / security auditor: redacts PII and flags violations as strict JSON"
+        req.description = body
+        req.is_private = private
+        handle_mutate_call(lambda: api.models.model_api_client.create_model(req))
+        print(f"Kaggle model {handle} created ({'private' if private else 'public'})")
+
+
 def step_publish(args: argparse.Namespace) -> None:
     stage = _release_dir(args)
     gguf_files = sorted(GGUF_DIR.glob("*.gguf"))
@@ -223,8 +254,11 @@ def step_publish(args: argparse.Namespace) -> None:
     if args.kaggle_handle:
         import kagglehub
 
-        if not (os.environ.get("KAGGLE_USERNAME") or Path.home().joinpath(".kaggle", "kaggle.json").exists()):
-            kagglehub.login()
+        kaggle_home = Path.home() / ".kaggle"
+        if not (os.environ.get("KAGGLE_USERNAME") or os.environ.get("KAGGLE_API_TOKEN")
+                or (kaggle_home / "kaggle.json").exists() or (kaggle_home / "access_token").exists()):  # fmt: skip
+            sys.exit("No Kaggle credentials: set KAGGLE_API_TOKEN in .env (kaggle.com > Settings > API).")
+        _kaggle_create_model(args.kaggle_handle, private=args.private)
         kagglehub.model_upload(
             f"{args.kaggle_handle}/transformers/default", str(stage),
             license_name=args.license, version_notes=args.version_notes,
