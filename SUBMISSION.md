@@ -1,7 +1,7 @@
 # HackCulture submission: AuditGuard-Adapt
 
 Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST → 17 Dec 23:59 IST**;
-**cannot be edited after submitting**, so submit only when every `TODO` below is filled).
+**cannot be edited after submitting**, so submit only after `python finalize_docs.py` reports all placeholders filled).
 
 ## Links
 
@@ -42,11 +42,13 @@ every output is machine-checkable.
 
 **Results** (250-document holdout, never trained on, phrasing templates disjoint from training, temperature 0):
 
+<!-- RESULTS:START -->
 | Model | JSON valid | Violation F1 | PII recall* | Evidence grounding |
 |---|---:|---:|---:|---:|
-| Regex redactor | 100.0% | 0.0% | TODO | n/a |
+| Regex redactor | TODO | TODO | TODO | TODO |
 | Qwen3.5-4B base (Q4_K_M) | TODO | TODO | TODO | TODO |
 | **AuditGuard-Adapt-4B (Q4_K_M)** | TODO | TODO | TODO | TODO |
+<!-- RESULTS:END -->
 
 \*PII leakage is measured over everything the model emits, including evidence quotes, not only the redacted text.
 

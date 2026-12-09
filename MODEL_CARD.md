@@ -55,8 +55,10 @@ The rulebook is in [`schema.py`](schema.py) (`POLICY_RULEBOOK`).
 | Seed authoring | `generate_seeds.py`: 100 template-built seeds with gold labels built **by construction** (every PII value recorded at insertion, including obfuscated values regexes miss); every label self-checked | 100 |
 | Adaption **Forge** | Seeds uploaded as prompt (`document`) / completion (gold JSON); prompt rephrasing **disabled** to keep evidence quotes exact | 100 |
 | Adaption **Blueprint** | The full rulebook + output contract (`prompts.system_prompt()`) set as the Blueprint for every generated completion | — |
-| Adaption **Expand** | `similar_rows` expansion to new contract and log variations | _TODO_ |
-| Quality gate | `adaption_pipeline.py clean`: strict schema, zero residual PII, evidence grounding, rule applicability, dedup, and **8-gram Jaccard decontamination against the holdout**; severities repaired from the rulebook | _TODO kept / TODO total_ |
+| Adaption **Expand** | `similar_rows` expansion to new contract and log variations (~21 credits) | 2,000 |
+| Quality gate | `adaption_pipeline.py clean`: strict schema, zero residual PII, **verbatim-faithful redaction**, evidence grounding, rulebook consistency (SEC-01/SEC-02 vs redaction tags), dedup, and **8-gram Jaccard decontamination against the holdout**. Expand output problems it found: 1,747/2,000 documents duplicated (de-doubled), 763 evidence quotes leaking raw PII (re-redacted exactly), 179 duplicate rule entries (collapsed), 146 rulebook-inconsistent labels, 87 PII leaks, 88 schema errors (rejected) | 1,693 kept of 2,100 |
+| Rebalancing | Expand produced mostly security logs (SLA-02 had 4 examples). 500 seed-template contracts (`generate_seeds.py --aug-contracts 500`, never holdout templates) bring every rule to at least 72 examples | 500 |
+| **Final SFT set** | Published at [boinisaitej/auditguard-adapt-data](https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data), with every rejected row and its reason | **2,193** |
 | Adaption **Visualize** | Explored `train_sft` and `rejected_rows` by rule, doc type and rejection reason: _TODO: insights + Collection link_ | — |
 
 **Contamination control.** Each template family is split by index parity: seeds and holdout never share a
@@ -72,9 +74,9 @@ IP-only logs), 35 multi-PII, 16 with obfuscated PII, and 60 with several violati
 |---|---|
 | Base model | `Qwen/Qwen3.5-4B` |
 | Method | `instruction` (SFT), LoRA, `train_on_inputs=false` |
-| Iterations / target win-rate | _TODO_ / 0.8 |
-| Best win-rate | _TODO_ (`adaption_pipeline.py status`) |
-| Best hyperparameters | _TODO_ (`run.best_hyperparams`) |
+| Iterations / target win-rate | <!-- RUN:iters -->_TODO_<!-- /RUN --> / 0.8 |
+| Best win-rate | <!-- RUN:winrate -->_TODO_<!-- /RUN --> |
+| Best hyperparameters | <!-- RUN:hparams -->_TODO_<!-- /RUN --> |
 | Prompt | `prompts.training_prompt()`: a single user turn, identical in training and evaluation |
 
 ## 4. Before vs after
@@ -82,16 +84,18 @@ IP-only logs), 35 multi-PII, 16 with obfuscated PII, and 60 with several violati
 Holdout: 250 documents, greedy decoding (temperature 0), same prompt for every model. Reproduce with:
 
 ```bash
-python eval_benchmark.py --model regex --model hf:Qwen/Qwen3.5-4B --model hf:<user>/auditguard-adapt-4b \
-                         --model ollama:auditguard-adapt
+python eval_benchmark.py --model regex --model ollama:qwen35-4b-base --model ollama:auditguard-adapt --no-think
 ```
 
+<!-- RESULTS:START -->
 | Model | JSON Schema Validity | Violation F1 | PII Redaction Recall | Evidence Grounding | Zero-Leak Rows | Verdict Acc. |
 |---|---:|---:|---:|---:|---:|---:|
-| Regex redactor (no reasoning) | 100.0% | 0.0% | 87.5% | n/a | 93.6% | 31.6% |
-| Qwen3.5-4B base | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| **AuditGuard-Adapt-4B (bf16)** | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| **AuditGuard-Adapt-4B Q4_K_M GGUF** | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Regex redactor (no reasoning) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Qwen3.5-4B base (Q4_K_M) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| **AuditGuard-Adapt-4B (Q4_K_M)** | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+<!-- RESULTS:END -->
+
+Both models are evaluated as the same Q4_K_M quantization through Ollama, so the difference is the fine-tune alone.
 
 Metric definitions are in the [README](README.md#metrics). An unparseable output counts as **every** PII value
 leaked and every violation missed. Per-rule F1 and failure clusters are in `benchmark.md`.
@@ -142,4 +146,4 @@ Always validate the output with `AuditReport.model_validate_json` before acting 
 
 Everything is in the repository: `generate_seeds.py` (fixed seed `20261208`), `adaption_pipeline.py`
 (Adaption run ids in `artifacts/adaption_state.json`), `eval_benchmark.py` and `export_and_publish.py`.
-Code: https://github.com/boinisaitej/auditguard-adapt · Data: https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data · Kaggle: _TODO_ · GGUF: _TODO_
+Code: https://github.com/boinisaitej/auditguard-adapt · Data: https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data · Kaggle: https://www.kaggle.com/models/saitejboini/auditguard-adapt · GGUF: https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF

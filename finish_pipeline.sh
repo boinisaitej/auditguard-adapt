@@ -18,6 +18,7 @@ $PY eval_benchmark.py --model regex --model "file:$BASE" --model ollama:auditgua
     --no-think --workers 1 --out-dir results/final
 $PY status_report.py > /dev/null
 $PY export_sheets.py
+$PY finalize_docs.py || true          # fills numbers; lists anything still TODO (e.g. Visualize link)
 $PY export_and_publish.py --steps publish \
     --hf-repo boinisaitej/auditguard-adapt-4b --kaggle-handle saitejboini/auditguard-adapt   # dry run
 echo "PIPELINE COMPLETE (publish pending --yes)"
