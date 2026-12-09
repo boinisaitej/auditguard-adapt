@@ -224,8 +224,17 @@ class HFBackend:
         self.tok.padding_side = "left"
         if self.tok.pad_token is None:
             self.tok.pad_token = self.tok.eos_token
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_id, torch_dtype="auto", device_map="auto", trust_remote_code=trust_remote_code
+        from transformers import AutoConfig
+
+        # Qwen3.5 checkpoints are vision-language models (Qwen3_5ForConditionalGeneration);
+        # load them with the matching class so the language-model weights map correctly.
+        archs = AutoConfig.from_pretrained(model_id, trust_remote_code=trust_remote_code).architectures or []
+        if any(a.endswith("ForConditionalGeneration") for a in archs):
+            from transformers import AutoModelForImageTextToText as AutoModel
+        else:
+            AutoModel = AutoModelForCausalLM
+        self.model = AutoModel.from_pretrained(
+            model_id, dtype="auto", device_map="auto", trust_remote_code=trust_remote_code
         ).eval()
         torch.manual_seed(0)
 
