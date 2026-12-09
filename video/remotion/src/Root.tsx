@@ -1,22 +1,39 @@
 import { Composition, staticFile } from "remotion";
 import { Explainer, type VideoData } from "./Explainer";
+import { LinkedIn, type LiData } from "./LinkedIn";
 
 const FPS = 30;
 
+const framesOf = (scenes: { seconds: number }[]) => scenes.reduce((n, s) => n + Math.round(s.seconds * FPS), 0);
+
 export const RemotionRoot: React.FC = () => (
-  <Composition
-    id="Explainer"
-    component={Explainer}
-    width={1920}
-    height={1080}
-    fps={FPS}
-    durationInFrames={FPS * 60}
-    defaultProps={{ data: null as VideoData | null }}
-    // scenes.json is written by `python video/make_video.py --remotion` (slides, narration, real results)
-    calculateMetadata={async () => {
-      const data: VideoData = await fetch(staticFile("scenes.json")).then((r) => r.json());
-      const frames = data.scenes.reduce((n, s) => n + Math.round(s.seconds * FPS), 0);
-      return { durationInFrames: frames, props: { data } };
-    }}
-  />
+  <>
+    {/* scenes.json / linkedin.json are written by `python video/make_video.py --remotion --linkedin` */}
+    <Composition
+      id="Explainer"
+      component={Explainer}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={FPS * 60}
+      defaultProps={{ data: null as VideoData | null }}
+      calculateMetadata={async () => {
+        const data: VideoData = await fetch(staticFile("scenes.json")).then((r) => r.json());
+        return { durationInFrames: framesOf(data.scenes), props: { data } };
+      }}
+    />
+    <Composition
+      id="LinkedIn"
+      component={LinkedIn}
+      width={1080}
+      height={1350}
+      fps={FPS}
+      durationInFrames={FPS * 60}
+      defaultProps={{ data: null as LiData | null }}
+      calculateMetadata={async () => {
+        const data: LiData = await fetch(staticFile("linkedin.json")).then((r) => r.json());
+        return { durationInFrames: framesOf(data.scenes), props: { data } };
+      }}
+    />
+  </>
 );

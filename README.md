@@ -57,3 +57,10 @@ predicted and **every** PII value leaked, so a model cannot gain by failing to a
 
 Per-row failures (`missed_rule:SLA-02`, `pii_leak:AADHAAR`, `ungrounded_evidence`, ...) go to
 `results/failures.jsonl` for failure-cluster analysis (and upload to Adaption Visualize).
+
+## How this was built
+
+Designed, run and evaluated by Boini Sai Teja for the Adaption Adaptive Intelligence Challenge.
+Data expansion and fine-tuning ran on [Adaption](https://adaptionlabs.ai) (Adaptive Data + AutoScientist).
+The code was written with Claude Code as an AI pair-programmer; every number in this repo comes from the scripts here
+and can be reproduced. Base model: Qwen/Qwen3.5-4B (Apache-2.0). Code and weights: Apache-2.0 (see `LICENSE`).

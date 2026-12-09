@@ -399,6 +399,87 @@ def srt_time(t: float) -> str:
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def linkedin_scenes() -> list[dict]:
+    """~90 s first-person story for a LinkedIn post (portrait 1080x1350)."""
+    b, t = (RES["base"], RES["tuned"]) if RES else ({}, {})
+
+    def v(d: dict, k: str) -> str:
+        return "?" if d.get(k) is None else f"{d[k]:.0f}%"
+
+    stats = [["Finds violations (F1)", v(b, "violation_f1"), v(t, "violation_f1")],
+             ["Hides personal data", v(b, "pii_redaction_recall"), v(t, "pii_redaction_recall")],
+             ["Valid JSON", v(b, "json_validity"), v(t, "json_validity")]]  # fmt: skip
+    return [
+        dict(kicker="Adaption Adaptive Intelligence Challenge", title="I fine-tuned an AI auditor that runs on my laptop",
+             bullets=["Reads contracts and logs", "Hides personal data and passwords", "Flags DPDP, SLA and security violations"],
+             say="I just fine-tuned my own A I model for the Adaption Adaptive Intelligence Challenge. "
+                 "It audits contracts and system logs for privacy and security problems, and it runs offline, on my laptop."),
+        dict(kicker="The problem", title="Logs leak secrets",
+             bullets=["Passwords, API keys, Aadhaar, PAN, UPI IDs", "India's DPDP Act makes this a real risk",
+                      "You can't paste this into a cloud chatbot"],
+             say="The problem: system logs quietly leak passwords, A P I keys, Aadhaar and PAN numbers. "
+                 "With India's D P D P Act, that is a real compliance risk, and you can't just paste sensitive logs into a cloud chatbot."),
+        dict(kicker="Adaption · Adaptive Data", title="100 seeds → 2,193 training rows",
+             bullets=["Wrote 100 seed examples with exact answers", "Adaption Expand grew them to 2,000",
+                      "My quality gate kept the trustworthy ones"],
+             say="So I wrote one hundred seed examples where I knew every answer exactly. "
+                 "Adaption's Adaptive Data expanded them to two thousand, and a quality gate I built kept only the trustworthy rows."),
+        dict(kicker="Lesson learned", title="Trust synthetic data, but verify it",
+             bullets=["763 evidence quotes leaked raw secrets", "146 labels contradicted the rulebook",
+                      "Automatic checks fixed or rejected them"],
+             say="Biggest lesson: verify your synthetic data. My checks caught seven hundred and sixty three quotes that leaked raw secrets, "
+                 "and one hundred and forty six wrong labels. Fixing those mattered more than any training setting."),
+        dict(kicker="Adaption · AutoScientist", title="Fine-tuned Qwen3.5-4B",
+             bullets=["LoRA, 3 AutoScientist iterations", "Won 72.5% of comparisons vs the base model",
+                      "Shrunk to a 2.7 GB 4-bit file"],
+             say="Then Adaption's AutoScientist fine-tuned Qwen three point five, four billion parameters, over three iterations. "
+                 "It won seventy two point five percent of comparisons against the original. I shrank it to a two point seven gigabyte file."),
+        dict(kicker="Results on 250 unseen documents", title="Before → after", stats=stats, bullets=[],
+             say=(f"On two hundred and fifty documents it had never seen, finding violations went from {v(b, 'violation_f1')} to "
+                  f"{v(t, 'violation_f1')}, and hiding personal data went from {v(b, 'pii_redaction_recall')} to "
+                  f"{v(t, 'pii_redaction_recall')}." if RES else "The before and after results are on screen.")),
+        dict(kicker="Open weights", title="Try it yourself",
+             bullets=["Hugging Face + Kaggle: open weights", "GitHub: every step reproducible",
+                      "One-click Kaggle notebook demo"],
+             say="Everything is open: the weights on Hugging Face and Kaggle, the data, and the code on GitHub, with a one-click Kaggle notebook. "
+                 "Thanks to Adaption and HackCulture. Links are in the post."),
+    ]
+
+
+def export_linkedin() -> None:
+    import shutil
+
+    pub = OUT / "remotion" / "public"
+    (pub / "audio").mkdir(parents=True, exist_ok=True)
+    scenes = linkedin_scenes()
+    global SCENES
+    saved, SCENES = SCENES, scenes  # narrate() reads SCENES
+    try:
+        for i, s in enumerate(scenes):
+            (BUILD / f"li{i:02d}.txt").write_text(s["say"], encoding="utf-8")
+        ps = BUILD / "tts_li.ps1"
+        ps.write_text(
+            "Add-Type -AssemblyName System.Speech\n$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
+            "try { $s.SelectVoice('Microsoft Zira Desktop') } catch {}\n"
+            f"foreach ($i in 0..{len(scenes) - 1}) {{\n  $n = '{{0:D2}}' -f $i\n"
+            f"  $t = Get-Content -Raw -Encoding UTF8 -Path ('{BUILD}\\li' + $n + '.txt')\n"
+            f"  $s.SetOutputToWaveFile(('{BUILD}\\li' + $n + '.wav'))\n  $s.Speak($t)\n}}\n$s.SetOutputToNull()\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps)], check=True)
+    finally:
+        SCENES = saved
+    out = []
+    for i, s in enumerate(scenes):
+        wav = BUILD / f"li{i:02d}.wav"
+        shutil.copy(wav, pub / "audio" / wav.name)
+        d = {k: val for k, val in s.items() if k != "say"}
+        d.update(audio=f"audio/{wav.name}", seconds=round(wav_seconds(wav) + 1.0, 2), caption=s["say"])
+        out.append(d)
+    (pub / "linkedin.json").write_text(json.dumps({"scenes": out}, indent=1, ensure_ascii=False), encoding="utf-8")
+    print(f"linkedin data -> {pub / 'linkedin.json'} ({sum(s['seconds'] for s in out):.0f}s, results {'in' if RES else 'pending'})")
+
+
 def export_remotion() -> None:
     """Write scenes.json + narration WAVs into video/remotion/public for the animated Remotion version."""
     import shutil
@@ -426,10 +507,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", type=int, help="render just this scene index (png + mp4) for checking")
     ap.add_argument("--remotion", action="store_true", help="export scenes.json + narration for video/remotion")
+    ap.add_argument("--linkedin", action="store_true", help="export linkedin.json + narration (portrait, ~90 s)")
     args = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
-    if args.remotion:
-        export_remotion()
+    if args.remotion or args.linkedin:
+        if args.remotion:
+            export_remotion()
+        if args.linkedin:
+            export_linkedin()
         return
     indices = [args.only] if args.only is not None else list(range(len(SCENES)))
     for i in indices:
