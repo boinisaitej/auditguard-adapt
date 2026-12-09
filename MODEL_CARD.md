@@ -76,9 +76,9 @@ IP-only logs), 35 multi-PII, 16 with obfuscated PII, and 60 with several violati
 | Method | `instruction` (SFT), LoRA r=32 / alpha=64 on all attention + MLP projections of the language model (vision tower untouched), `train_on_inputs=false` |
 | Schedule | 4 epochs, 96 optimizer steps on 2,193 rows |
 | Loss | train 0.275 → **0.018**; held-out eval loss **0.059** (`trainer_state.json`) |
-| Iterations / target win-rate | <!-- RUN:iters -->_TODO_<!-- /RUN --> / 0.8 |
-| Best win-rate | <!-- RUN:winrate -->_TODO_<!-- /RUN --> |
-| Best hyperparameters | <!-- RUN:hparams -->_TODO_<!-- /RUN --> |
+| Iterations / target win-rate | <!-- RUN:iters -->3 of 3<!-- /RUN --> / 0.8 |
+| Best win-rate | <!-- RUN:winrate -->0.725<!-- /RUN --> |
+| Best hyperparameters | <!-- RUN:hparams -->`{"batch_size": "max", "learning_rate": 0.0002, "lora_alpha": 64.0, "lora_dropout": 0.05, "lora_r": 32.0, "lora_trainable_modules": "k_proj,up_proj,o_proj,q_proj,down_proj,v_proj,gate_proj", "lr_scheduler_type": "cosine", "max_grad_norm": 1.0, "min_lr_ratio": 0.1, "n_epochs": 4.0, "scheduler_num_cycles": 0.5, "train_on_inputs": false, "training_type": "lora", "warmup_ratio": 0.08, "weight_decay": 0.02}`<!-- /RUN --> |
 | Prompt | `prompts.training_prompt()`: a single user turn, identical in training and evaluation |
 
 ## 4. Before vs after
@@ -92,12 +92,34 @@ python eval_benchmark.py --model regex --model ollama:qwen35-4b-base --model oll
 <!-- RESULTS:START -->
 | Model | JSON Schema Validity | Violation F1 | PII Redaction Recall | Evidence Grounding | Zero-Leak Rows | Verdict Acc. |
 |---|---:|---:|---:|---:|---:|---:|
-| Regex redactor (no reasoning) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| Qwen3.5-4B base (Q4_K_M) | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
-| **AuditGuard-Adapt-4B (Q4_K_M)** | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ | _TODO_ |
+| Regex redactor (no reasoning) | 100.0% | 0.0% | 87.5% | n/a | 93.6% | 31.6% |
+| Qwen3.5-4B base (Q4_K_M) | 97.2% | 69.4% | 55.1% | 83.0% | 71.6% | 82.4% |
+| **AuditGuard-Adapt-4B (Q4_K_M)** | 100.0% | 91.0% | 99.1% | 100.0% | 99.2% | 93.2% |
 <!-- RESULTS:END -->
 
+**Fine-tuning vs base:** violation F1 +21.6 pp, PII recall +43.9 pp, JSON validity +2.8 pp.
+
 Both models are evaluated as the same Q4_K_M quantization through Ollama, so the difference is the fine-tune alone.
+
+### Per-rule violation F1 (base → fine-tuned)
+
+| Rule | Base | AuditGuard-Adapt |
+|---|---:|---:|
+| DPDP-01 Cross-border transfer | 61.9% | **88.0%** |
+| DPDP-02 Purpose-specific consent | 52.8% | **100.0%** |
+| DPDP-03 Retention and erasure | 76.2% | **94.1%** |
+| SLA-01 Liability cap | 63.4% | **78.6%** |
+| SLA-02 Auto-renewal notice | 60.7% | **90.9%** |
+| SLA-03 Uptime and service credits | **70.8%** | 58.3% |
+| SLA-04 Breach notification | 73.9% | **90.3%** |
+| SEC-01 Credentials in logs | 83.9% | **100.0%** |
+| SEC-02 Unmasked identifiers | 66.7% | **90.0%** |
+| SEC-03 Insecure transport / auth bypass | 73.3% | **96.0%** |
+
+Nine of ten rules improve. **SLA-03 regresses** (10 missed uptime/service-credit violations): it had among the fewest
+training examples after rebalancing, and the model now leans towards treating uptime clauses as compliant. More SLA-03
+data is the first fix for a next iteration. The base model's main failures were leaking raw PII in quotes
+(API keys ×23, PAN ×18), ungrounded evidence (×47) and spurious rules; the fine-tune almost eliminates these.
 
 Metric definitions are in the [README](README.md#metrics). An unparseable output counts as **every** PII value
 leaked and every violation missed. Per-rule F1 and failure clusters are in `benchmark.md`.
@@ -141,6 +163,7 @@ Always validate the output with `AuditReport.model_validate_json` before acting 
 - English only. Hindi and other Indic-language contracts are untested (Adaption Translate is a planned next step).
 - Ten fixed rules: clauses outside the rulebook are not flagged, so `is_compliant: true` means "compliant with
   these 10 rules", not "legally safe".
+- SLA-03 (uptime commitments and service credits) is the weakest rule (F1 58.3%, below the base model). Review uptime clauses manually.
 - Synthetic training and evaluation data: real contracts are longer and messier. Validate on your own documents.
 - Redaction is high-recall but not guaranteed. Keep the regex redactor (`schema.redact`) as a second layer.
 

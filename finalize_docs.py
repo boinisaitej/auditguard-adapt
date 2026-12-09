@@ -36,6 +36,13 @@ def find(summaries: list[dict], hint: str) -> dict:
     sys.exit(f"no model matching {hint!r} in {SUMMARY}")
 
 
+def _plain(obj: object) -> object:
+    """SDK response models (pydantic) -> plain dict, dropping unset fields."""
+    if hasattr(obj, "model_dump"):
+        return {k: v for k, v in obj.model_dump().items() if v is not None}
+    return obj
+
+
 def replace_block(text: str, block: str) -> str:
     return re.sub(r"<!-- RESULTS:START -->.*?<!-- RESULTS:END -->", block, text, flags=re.S)
 
@@ -79,7 +86,7 @@ def main() -> None:
         run_facts = {
             "iters": f"{int(run.iterations_completed or 0)} of {int(run.max_iterations or 0)}",
             "winrate": "n/a" if run.best_win_rate is None else f"{run.best_win_rate:.3f}",
-            "hparams": f"`{json.dumps(run.best_hyperparams, sort_keys=True)}`" if run.best_hyperparams else "platform default",
+            "hparams": f"`{json.dumps(_plain(run.best_hyperparams), sort_keys=True)}`" if run.best_hyperparams else "platform default",
         }
 
     for path, block in ((Path("MODEL_CARD.md"), card_block + delta), (Path("SUBMISSION.md"), sub_block + delta)):
