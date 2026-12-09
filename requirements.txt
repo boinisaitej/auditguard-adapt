@@ -20,3 +20,7 @@ sentencepiece>=0.2
 
 # Dev
 pytest>=8.0
+
+# explainer video (video/make_video.py; narration uses Windows' built-in offline voice)
+pillow>=10
+imageio-ffmpeg>=0.5
