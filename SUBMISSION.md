@@ -12,7 +12,7 @@ Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST →
 | Kaggle | https://www.kaggle.com/models/saitejboini/auditguard-adapt |
 | Dataset | https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data |
 | Project repository | https://github.com/boinisaitej/auditguard-adapt |
-| Supporting resources | Model card (HF README), `results/final/benchmark.md`, Adaption Visualize Collection link: TODO |
+| Supporting resources | Try it in one click: https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo · Explainer video: TODO (YouTube link) · Model card (HF README) · `results/final/benchmark.md` · Adaption Visualize Collection: TODO |
 
 ## Idea description (paste as-is)
 

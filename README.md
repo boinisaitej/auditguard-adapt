@@ -22,6 +22,12 @@ Built for the Adaption Adaptive Intelligence Challenge (Forge → Blueprint → 
 | `export_sheets.py` | CSVs in `results/sheets/` for Google Sheets review |
 | `MODEL_CARD.md` | Release model card (published as the HF README) |
 
+## Try it
+
+* **One click, free GPU:** the Kaggle notebook https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo (source: `kaggle_notebook.py`).
+* **Offline:** `ollama create auditguard-adapt -f Modelfile` with the GGUF from https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF.
+* **Explainer video:** `python video/make_video.py` builds the start-to-end walkthrough.
+
 ## Quickstart
 
 ```bash
