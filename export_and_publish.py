@@ -57,13 +57,29 @@ def step_merge(args: argparse.Namespace) -> None:
 
     from peft import PeftModel
 
-    print(f"merging LoRA {adapter_cfg.parent} into {args.base_model}")
-    base = AutoModelForCausalLM.from_pretrained(args.base_model, torch_dtype=torch.bfloat16, device_map="cpu")
-    model = PeftModel.from_pretrained(base, adapter_cfg.parent).merge_and_unload()
+    adapter_dir = adapter_cfg.parent
+    # Load the base with the class the adapter was trained on: Qwen3.5 is a vision-language
+    # model (Qwen3_5ForConditionalGeneration) whose LoRA keys live under model.language_model.*.
+    arch = json.loads((adapter_dir / "config.json").read_text()).get("architectures", [""])[0] \
+        if (adapter_dir / "config.json").exists() else ""
+    if arch.endswith("ForConditionalGeneration"):
+        from transformers import AutoModelForImageTextToText as AutoBase
+    else:
+        AutoBase = AutoModelForCausalLM
+
+    print(f"merging LoRA {adapter_dir} into {args.base_model} ({arch or 'causal LM'})")
+    base = AutoBase.from_pretrained(args.base_model, dtype=torch.bfloat16, device_map="cpu", low_cpu_mem_usage=True)
+    model = PeftModel.from_pretrained(base, adapter_dir).merge_and_unload()
     MERGED.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(MERGED, safe_serialization=True, max_shard_size="4GB")
-    tok_src = adapter_cfg.parent if (adapter_cfg.parent / "tokenizer.json").exists() else args.base_model
-    AutoTokenizer.from_pretrained(tok_src).save_pretrained(MERGED)
+    if (adapter_dir / "tokenizer.json").exists():
+        # Ship the exact tokenizer / chat template / processor files AutoScientist trained with.
+        for name in ("tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "chat_template.jinja",
+                     "preprocessor_config.json", "processor_config.json"):  # fmt: skip
+            if (adapter_dir / name).exists():
+                shutil.copy(adapter_dir / name, MERGED / name)
+    else:
+        AutoTokenizer.from_pretrained(args.base_model).save_pretrained(MERGED)
     print(f"merged model -> {MERGED}")
 
 

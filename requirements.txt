@@ -3,6 +3,7 @@
 pydantic>=2.7,<3
 tqdm>=4.66
 adaption>=0.9.0       # Adaption SDK (adaption_pipeline.py)
+zstandard>=0.22       # AutoScientist checkpoints are zstd-compressed tars
 
 # Hugging Face inference backend (eval_benchmark.py --model hf:...)
 torch>=2.3

@@ -402,6 +402,22 @@ def cmd_status(args: argparse.Namespace) -> None:
             print(f"error: {run.error}")
 
 
+def extract_checkpoint(archive: Path, out: Path) -> None:
+    """Extract the AutoScientist archive. Despite the .tgz name it may be zstd-compressed,
+    so sniff the magic bytes instead of trusting the extension."""
+    with archive.open("rb") as fh:
+        magic = fh.read(4)
+    if magic == bytes.fromhex("28b52ffd"):  # zstandard frame magic
+        import zstandard
+
+        with archive.open("rb") as fh, zstandard.ZstdDecompressor().stream_reader(fh) as reader:
+            with tarfile.open(fileobj=reader, mode="r|") as tar:
+                tar.extractall(out, filter="data")
+    else:
+        with tarfile.open(archive, "r:*") as tar:
+            tar.extractall(out, filter="data")
+
+
 def cmd_download(args: argparse.Namespace) -> None:
     c = client()
     run_id = need(load_state(), "run_id", "train")
@@ -422,8 +438,7 @@ def cmd_download(args: argparse.Namespace) -> None:
     with c.autoscientist.with_streaming_response.download(run_id) as resp:
         resp.stream_to_file(tgz)
     out = ART / "checkpoint"
-    with tarfile.open(tgz, "r:*") as tar:
-        tar.extractall(out, filter="data")
+    extract_checkpoint(tgz, out)
     save_state(checkpoint_dir=str(out), best_win_rate=run.best_win_rate)
     print(f"checkpoint extracted to {out} (best_win_rate={run.best_win_rate})")
     print(f"files: {sorted(p.name for p in out.rglob('*') if p.is_file())}")
