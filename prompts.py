@@ -1,6 +1,6 @@
 """Canonical prompt for AuditGuard-Adapt.
 
-Training seeds (generate_seeds.py), Adaption Forge uploads and evaluation
+Training seeds (generate_seeds.py), Adaption Adaptive Data uploads and evaluation
 (eval_benchmark.py) all build messages through this module, so the model is
 always evaluated on exactly the prompt format it was trained on.
 """

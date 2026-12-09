@@ -5,7 +5,7 @@ production incident log and returns **one strict JSON object**: the text with al
 redacted, the exact rules it breaks from a fixed 10-rule rulebook, grounded evidence quotes and a
 compliant redline for each.
 
-Built for the Adaption Adaptive Intelligence Challenge (Forge → Blueprint → AutoScientist → Visualize → release).
+Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve + Blueprint + Expand → AutoScientist → Visualize → release).
 
 **Data:** [boinisaitej/auditguard-adapt-data](https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data) (synthetic; regenerate holdout + seeds with `python generate_seeds.py`).
 

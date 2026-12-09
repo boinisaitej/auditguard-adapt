@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the holdout benchmark and the Adaption Forge seed set.
+"""Generate the holdout benchmark and the Adaption Adaptive Data seed set.
 
     data/holdout_eval.jsonl   250 EvalRecord rows (gold AuditReport + PII inventory)
     data/adaption_seeds.jsonl 100 seed rows for Adaption Adaptive Data upload

@@ -31,14 +31,14 @@ Aadhaar numbers or live keys into a hosted LLM is itself a breach. AuditGuard-Ad
 every output is machine-checkable.
 
 **How we used Adaption.**
-- *Adaptive Data (Forge + Blueprint + Expand):* 100 hand-designed seeds were expanded to 2,100 rows, with the
+- *Adaptive Data (Improve + Blueprint + Expand):* 100 hand-designed seeds were expanded to 2,100 rows, with the
   full rulebook as the Blueprint.
 - *Quality gate:* every generated row was checked for strict schema, zero residual PII, evidence grounding,
   verbatim-faithful redaction and rulebook consistency. The gate found and fixed real issues in the generated
   data: 1,747 doubled documents, 763 evidence quotes that leaked raw PII (re-redacted exactly), and 146
   labels contradicting the rulebook (rejected). 2,193 clean rows were kept.
 - *AutoScientist:* LoRA SFT of Qwen3.5-4B, 3 iterations, loss on the answer only.
-- *Visualize:* TODO (one sentence on the insight + Collection link).
+- *Visualize:* Asked Visualize how often each rule appears in the 2,193 training completions. Security rules dominate (SEC-02 767, SEC-01 543, SEC-03 371 rows) while every DPDP/SLA rule has 145 or fewer, and **SLA-03 has the fewest (72)**. That is exactly the one rule that regressed after fine-tuning, so the next data iteration targets SLA-03. Collection: TODO
 
 **Results** (250-document holdout, never trained on, phrasing templates disjoint from training, temperature 0):
 

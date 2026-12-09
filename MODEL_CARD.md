@@ -23,7 +23,7 @@ returns one strictly valid JSON report: the text with all PII and credentials re
 rules it breaks, a verbatim evidence quote for each, and a compliant redline.** Runs offline as a 4-bit GGUF.
 
 Built end to end on [Adaption](https://adaptionlabs.ai) for the Adaptive Intelligence Challenge:
-Adaptive Data (Forge + Blueprint + Expand) → AutoScientist → Visualize → open release.
+Adaptive Data (Improve + Blueprint + Expand) → AutoScientist → Visualize → open release.
 
 > **Not legal advice.** The model enforces a fixed internal rulebook *derived from* India's DPDP Act, 2023,
 > the DPDP Rules, 2025 and common enterprise SLA practice. Treat its output as a first-pass triage for a human reviewer.
@@ -53,13 +53,13 @@ The rulebook is in [`schema.py`](schema.py) (`POLICY_RULEBOOK`).
 | Stage | What we did | Rows |
 |---|---|---|
 | Seed authoring | `generate_seeds.py`: 100 template-built seeds with gold labels built **by construction** (every PII value recorded at insertion, including obfuscated values regexes miss); every label self-checked | 100 |
-| Adaption **Forge** | Seeds uploaded as prompt (`document`) / completion (gold JSON); prompt rephrasing **disabled** to keep evidence quotes exact | 100 |
+| Adaption **Adaptive Data (Improve)** | Structured seeds uploaded as prompt (`document`) / completion (gold JSON); prompt rephrasing **disabled** to keep evidence quotes exact | 100 |
 | Adaption **Blueprint** | The full rulebook + output contract (`prompts.system_prompt()`) set as the Blueprint for every generated completion | — |
 | Adaption **Expand** | `similar_rows` expansion to new contract and log variations (~21 credits) | 2,000 |
 | Quality gate | `adaption_pipeline.py clean`: strict schema, zero residual PII, **verbatim-faithful redaction**, evidence grounding, rulebook consistency (SEC-01/SEC-02 vs redaction tags), dedup, and **8-gram Jaccard decontamination against the holdout**. Expand output problems it found: 1,747/2,000 documents duplicated (de-doubled), 763 evidence quotes leaking raw PII (re-redacted exactly), 179 duplicate rule entries (collapsed), 146 rulebook-inconsistent labels, 87 PII leaks, 88 schema errors (rejected) | 1,693 kept of 2,100 |
 | Rebalancing | Expand produced mostly security logs (SLA-02 had 4 examples). 500 seed-template contracts (`generate_seeds.py --aug-contracts 500`, never holdout templates) bring every rule to at least 72 examples | 500 |
 | **Final SFT set** | Published at [boinisaitej/auditguard-adapt-data](https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data), with every rejected row and its reason | **2,193** |
-| Adaption **Visualize** | Explored `train_sft` and `rejected_rows` by rule, doc type and rejection reason: _TODO: insights + Collection link_ | — |
+| Adaption **Visualize** | Asked Visualize how often each rule appears in the 2,193 training completions. Security rules dominate (SEC-02 767, SEC-01 543, SEC-03 371 rows) while every DPDP/SLA rule has 145 or fewer, and **SLA-03 has the fewest (72)**. That is exactly the one rule that regressed after fine-tuning, so the next data iteration targets SLA-03. <!-- VISUALIZE_LINK --> | 2,193 |
 
 **Contamination control.** Each template family is split by index parity: seeds and holdout never share a
 phrasing template, so the benchmark measures generalisation to unseen wording.
