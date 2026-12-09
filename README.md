@@ -26,6 +26,7 @@ Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve +
 
 * **One click, free GPU:** the Kaggle notebook https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo (source: `kaggle_notebook.py`).
 * **Offline:** `ollama create auditguard-adapt -f Modelfile` with the GGUF from https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF, then `python audit.py --demo` or `python audit.py my_log.txt`.
+* **Web app (local, offline):** `python app.py`, then open http://localhost:7860: paste a clause or log and click Audit.
 * **Explainer video:** `python video/make_video.py` builds the start-to-end walkthrough.
 
 ## Quickstart
