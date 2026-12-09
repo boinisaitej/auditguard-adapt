@@ -1,7 +1,8 @@
 # HackCulture submission: AuditGuard-Adapt
 
 Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST → 17 Dec 23:59 IST**;
-**cannot be edited after submitting**, so submit only after `python finalize_docs.py` reports all placeholders filled).
+**cannot be edited after submitting**, so submit only after `python finalize_docs.py` reports all placeholders filled). Optional: add your YouTube
+explainer link and LinkedIn post link to *Supporting resources* if you have posted them.
 
 ## Links
 
@@ -12,7 +13,7 @@ Copy these fields into the HackCulture form (window: **10 Dec 2026 18:00 IST →
 | Kaggle | https://www.kaggle.com/models/saitejboini/auditguard-adapt |
 | Dataset | https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data |
 | Project repository | https://github.com/boinisaitej/auditguard-adapt |
-| Supporting resources | Try it in one click: https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo · Explainer video: TODO (YouTube link) · Model card (HF README) · `results/final/benchmark.md` · Adaption Visualize Collection: TODO |
+| Supporting resources | Try it in one click: https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo · Model card (HF README) · Results: https://github.com/boinisaitej/auditguard-adapt/blob/main/results/final/benchmark.md |
 
 ## Idea description (paste as-is)
 
@@ -38,7 +39,7 @@ every output is machine-checkable.
   data: 1,747 doubled documents, 763 evidence quotes that leaked raw PII (re-redacted exactly), and 146
   labels contradicting the rulebook (rejected). 2,193 clean rows were kept.
 - *AutoScientist:* LoRA SFT of Qwen3.5-4B, 3 iterations, loss on the answer only.
-- *Visualize:* Asked Visualize how often each rule appears in the 2,193 training completions. Security rules dominate (SEC-02 767, SEC-01 543, SEC-03 371 rows) while every DPDP/SLA rule has 145 or fewer, and **SLA-03 has the fewest (72)**. That is exactly the one rule that regressed after fine-tuning, so the next data iteration targets SLA-03. Collection: TODO
+- *Visualize:* Asked Visualize how often each rule appears in the 2,193 training completions. Security rules dominate (SEC-02 767, SEC-01 543, SEC-03 371 rows) while every DPDP/SLA rule has 145 or fewer, and **SLA-03 has the fewest (72)**. That is exactly the one rule that regressed after fine-tuning, so the next data iteration targets SLA-03.
 
 **Results** (250-document holdout, never trained on, phrasing templates disjoint from training, temperature 0):
 
