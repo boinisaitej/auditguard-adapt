@@ -399,11 +399,38 @@ def srt_time(t: float) -> str:
     return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
 
 
+def export_remotion() -> None:
+    """Write scenes.json + narration WAVs into video/remotion/public for the animated Remotion version."""
+    import shutil
+
+    pub = OUT / "remotion" / "public"
+    (pub / "audio").mkdir(parents=True, exist_ok=True)
+    indices = list(range(len(SCENES)))
+    narrate(indices)
+    scenes = []
+    for i in indices:
+        wav = BUILD / f"scene{i:02d}.wav"
+        shutil.copy(wav, pub / "audio" / wav.name)
+        s = {k: v for k, v in SCENES[i].items() if k != "say"}
+        s.update(audio=f"audio/{wav.name}", seconds=round(wav_seconds(wav) + 1.2, 2), caption=SCENES[i]["say"])
+        scenes.append(s)
+    chart = None
+    if RES:
+        chart = [{"label": label, "base": RES["base"].get(k), "tuned": RES["tuned"].get(k)} for k, label in METRICS]
+    (pub / "scenes.json").write_text(json.dumps({"scenes": scenes, "chart": chart}, indent=1, ensure_ascii=False), encoding="utf-8")
+    total = sum(s["seconds"] for s in scenes)
+    print(f"remotion data -> {pub / 'scenes.json'} ({len(scenes)} scenes, {total / 60:.1f} min, results {'in' if chart else 'pending'})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", type=int, help="render just this scene index (png + mp4) for checking")
+    ap.add_argument("--remotion", action="store_true", help="export scenes.json + narration for video/remotion")
     args = ap.parse_args()
     BUILD.mkdir(parents=True, exist_ok=True)
+    if args.remotion:
+        export_remotion()
+        return
     indices = [args.only] if args.only is not None else list(range(len(SCENES)))
     for i in indices:
         render(i, SCENES[i])

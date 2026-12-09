@@ -31,3 +31,6 @@ data/*.jsonl
 video/build/
 video/*.mp4
 video/*.srt
+video/remotion/node_modules/
+video/remotion/public/
+video/remotion/out/
