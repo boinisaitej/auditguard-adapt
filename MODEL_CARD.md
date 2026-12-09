@@ -126,6 +126,10 @@ leaked and every violation missed. Per-rule F1 and failure clusters are in `benc
 
 ## 5. Offline edge usage
 
+**Try it with no install:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/boinisaitej/auditguard-adapt/blob/main/notebooks/auditguard_adapt_colab.ipynb) (free T4 GPU) or the [Kaggle notebook](https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo).
+**Any device, no API key:** `ollama run hf.co/boinisaitej/auditguard-adapt-4b-GGUF`.
+**Long documents, PDFs and code repos:** `audit_bulk.py` in the repo splits them into model-sized pieces and merges the findings.
+
 **Ollama**
 
 ```bash

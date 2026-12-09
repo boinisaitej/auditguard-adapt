@@ -24,9 +24,16 @@ Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve +
 
 ## Try it
 
-* **One click, free GPU:** the Kaggle notebook https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo (source: `kaggle_notebook.py`).
+* **One click, free GPU:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/boinisaitej/auditguard-adapt/blob/main/notebooks/auditguard_adapt_colab.ipynb) (Google Colab, model downloaded from Hugging Face, no account or key needed)
+  or the Kaggle notebook https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo (both built by `kaggle_notebook.py`).
+* **Any device, no API key:** install [Ollama](https://ollama.com), then `ollama run hf.co/boinisaitej/auditguard-adapt-4b-GGUF`.
 * **Offline:** `ollama create auditguard-adapt -f Modelfile` with the GGUF from https://huggingface.co/boinisaitej/auditguard-adapt-4b-GGUF, then `python audit.py --demo` or `python audit.py my_log.txt`.
 * **Web app (local, offline):** `python app.py`, then open http://localhost:7860: paste a clause or log and click Audit.
+* **Long documents, PDFs, folders and code repos:** `python audit_bulk.py contract.pdf path/to/repo --out report`
+  splits the input into clause/log-sized pieces (the size the model was trained on), audits each, and writes one
+  report (`report.json` + `report.csv` with file, page and line for every finding; evidence stays redacted).
+  On the samples in `examples/` (a 10-clause contract PDF and a small repo) it finds all 10 planted violations,
+  with no false alarms, in 91 s on a 4 GB laptop GPU. Scanned PDFs need OCR first (e.g. `ocrmypdf`).
 * **Explainer video:** `python video/make_video.py` builds the start-to-end walkthrough.
 
 ## Quickstart

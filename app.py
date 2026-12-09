@@ -47,7 +47,7 @@ PAGE = r"""<!DOCTYPE html>
   details { margin-top:14px; } summary { cursor:pointer; color:var(--muted); }
 </style></head><body>
 <header><h1>AuditGuard-Adapt</h1>
-<p>Offline DPDP / SLA / security auditor · Qwen3.5-4B fine-tuned with Adaption · nothing leaves this machine</p></header>
+<p>Offline DPDP / SLA / security auditor · Qwen3.5-4B fine-tuned with Adaption · __TAGLINE__</p>__BANNER__</header>
 <main>
   <section class="card">
     <h2>Document</h2>
@@ -69,7 +69,7 @@ document.querySelectorAll("[data-demo]").forEach((b) => b.onclick = () => { $("d
 $("go").onclick = async () => {
   const doc = $("doc").value.trim(); if (!doc) return;
   $("go").disabled = true; $("go").textContent = "Auditing...";
-  $("out").innerHTML = '<h2>Report</h2><p class="muted">The model is reading the document (10-30 s on a laptop GPU)...</p>';
+  $("out").innerHTML = '<h2>Report</h2><p class="muted">The model is reading the document (10-30 s on a laptop GPU, 1-3 min on the free public demo)...</p>';
   try {
     const r = await fetch("/audit", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({document: doc})});
     const d = await r.json();
@@ -96,10 +96,19 @@ EXTRA_DEMO = {
 }
 
 
-def make_handler(model: str, url: str) -> type[BaseHTTPRequestHandler]:
+def make_handler(model: str, url: str, public: bool = False) -> type[BaseHTTPRequestHandler]:
     demos = {**DEMOS, **EXTRA_DEMO}
     buttons = "".join(f'<button class="ghost" data-demo="{k}">{k.split(" (")[0].title()}</button>' for k in demos)
-    page = PAGE.replace("__DEMOS__", json.dumps(demos)).replace("__DEMO_BUTTONS__", buttons).encode("utf-8")
+    banner = (
+        '<p style="margin-top:10px;color:#facc15">Public demo on a free 2-CPU server: an audit takes about 1-3 minutes. '
+        'Use the examples or synthetic text only; do not paste real personal data. For private, fast use run it locally: '
+        '<a style="color:#38bdf8" href="https://github.com/boinisaitej/auditguard-adapt">github.com/boinisaitej/auditguard-adapt</a></p>'
+        if public else ""
+    )
+    tagline = "public demo" if public else "nothing leaves this machine"
+    page = (PAGE.replace("__DEMOS__", json.dumps(demos)).replace("__DEMO_BUTTONS__", buttons)
+            .replace("__BANNER__", banner).replace("__TAGLINE__", tagline).encode("utf-8"))  # fmt: skip
+    max_chars = 6000 if public else 20000
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str) -> None:
@@ -117,7 +126,7 @@ def make_handler(model: str, url: str) -> type[BaseHTTPRequestHandler]:
                 return self._send(404, b"{}", "application/json")
             try:
                 doc = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))["document"]
-                report, secs = audit(doc[:20000], model, url)
+                report, secs = audit(doc[:max_chars], model, url)
                 body = {"report": report.model_dump(), "seconds": secs}
                 self._send(200, json.dumps(body).encode(), "application/json")
             except Exception as e:  # surface model/schema errors to the page
@@ -133,10 +142,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=7860)
     ap.add_argument("--model", default="auditguard-adapt")
-    ap.add_argument("--ollama-url", default="http://localhost:11434")
+    ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
+    ap.add_argument("--host", default="127.0.0.1", help="127.0.0.1 = this machine only (default); 0.0.0.0 inside a container")
+    ap.add_argument("--public", action="store_true", help="hosted demo: show a do-not-paste-real-data banner, shorter input limit")
     args = ap.parse_args()
-    # bind to localhost only: documents never leave this machine
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(args.model, args.ollama_url))
+    # default: bind to localhost only, so documents never leave this machine
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(args.model, args.ollama_url, args.public))
     print(f"AuditGuard-Adapt running at http://localhost:{args.port}  (Ctrl+C to stop)", flush=True)
     server.serve_forever()
 

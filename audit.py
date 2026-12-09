@@ -50,7 +50,7 @@ def main() -> None:
     ap.add_argument("file", nargs="?", help="text file to audit, or - for stdin")
     ap.add_argument("--demo", action="store_true", help="audit the built-in synthetic examples")
     ap.add_argument("--model", default="auditguard-adapt")
-    ap.add_argument("--ollama-url", default="http://localhost:11434")
+    ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = ap.parse_args()
     if args.demo:
         docs = DEMOS

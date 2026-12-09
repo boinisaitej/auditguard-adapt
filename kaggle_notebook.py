@@ -17,6 +17,8 @@ from pathlib import Path
 REPO = "https://github.com/boinisaitej/auditguard-adapt"
 DATA = "boinisaitej/auditguard-adapt-data"
 OUT = Path("notebooks/auditguard_adapt_demo.ipynb")
+OUT_COLAB = Path("notebooks/auditguard_adapt_colab.ipynb")
+HF_MODEL = "boinisaitej/auditguard-adapt-4b"
 
 
 def md(text: str) -> dict:
@@ -28,7 +30,14 @@ def code(text: str) -> dict:
             "source": text.strip("\n").splitlines(keepends=True)}  # fmt: skip
 
 
-def cells(handle: str) -> list[dict]:
+def cells(handle: str, platform: str = "kaggle") -> list[dict]:
+    colab = platform == "colab"
+    work = "/content" if colab else "/kaggle/working"
+    where = "Google Colab's free T4 GPU (Runtime > Change runtime type > T4 GPU)" if colab else "Kaggle's free GPU"
+    if colab:
+        load = f'from huggingface_hub import snapshot_download\nmodel_dir = snapshot_download("{HF_MODEL}")  # public: no token needed'
+    else:
+        load = f'import kagglehub\nmodel_dir = kagglehub.model_download("{handle}/transformers/default")'
     return [
         md(f"""
 # AuditGuard-Adapt-4B: offline privacy and security auditor
@@ -37,7 +46,7 @@ A **Qwen3.5-4B** fine-tuned with [Adaption](https://adaptionlabs.ai) (Adaptive D
 clause or an incident log, **redact personal data and credentials**, and **flag violations** of a 10-rule
 DPDP / SLA / security rulebook, answering in **strict JSON**.
 
-This notebook runs on Kaggle's free GPU: **Run All** takes about 5 minutes.
+This notebook runs on {where}: **Run All** takes about 5 minutes.
 
 * Code: {REPO}
 * Data: https://huggingface.co/datasets/{DATA}
@@ -46,14 +55,14 @@ This notebook runs on Kaggle's free GPU: **Run All** takes about 5 minutes.
         code(f"""
 # Recent transformers is needed for the Qwen3.5 architecture.
 !pip -q install -U "transformers>=4.57" accelerate pydantic
-!git clone -q --depth 1 {REPO} /kaggle/working/auditguard-adapt
-import sys; sys.path.insert(0, "/kaggle/working/auditguard-adapt")
+!git clone -q --depth 1 {REPO} {work}/auditguard-adapt
+import sys; sys.path.insert(0, "{work}/auditguard-adapt")
 """),
         code(f"""
-import kagglehub, torch
+import torch
 from transformers import AutoModelForImageTextToText, AutoTokenizer
 
-model_dir = kagglehub.model_download("{handle}/transformers/default")
+{load}
 tok = AutoTokenizer.from_pretrained(model_dir)
 model = AutoModelForImageTextToText.from_pretrained(model_dir, dtype=torch.float16, device_map="cuda").eval()
 print("loaded", model_dir)
@@ -103,17 +112,21 @@ import gc
 del model; gc.collect(); torch.cuda.empty_cache()
 from huggingface_hub import hf_hub_download
 holdout = hf_hub_download("{DATA}", "holdout_eval.jsonl", repo_type="dataset")
-%cd /kaggle/working/auditguard-adapt
-!python eval_benchmark.py --model regex --model hf:{{model_dir}} --data {{holdout}} --limit 25 --no-think --out-dir /kaggle/working/results
+%cd {work}/auditguard-adapt
+!python eval_benchmark.py --model regex --model hf:{{model_dir}} --data {{holdout}} --limit 25 --no-think --out-dir {work}/results
 """),
     ]
 
 
 def build(handle: str) -> Path:
-    nb = {"cells": cells(handle), "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
-          "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}  # fmt: skip
-    OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    for platform, out in (("kaggle", OUT), ("colab", OUT_COLAB)):
+        meta = {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+                "language_info": {"name": "python"}}  # fmt: skip
+        if platform == "colab":
+            meta.update(accelerator="GPU", colab={"gpuType": "T4", "provenance": []})
+        nb = {"cells": cells(handle, platform), "metadata": meta, "nbformat": 4, "nbformat_minor": 5}
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     return OUT
 
 
@@ -150,7 +163,8 @@ def main() -> None:
     ap.add_argument("--private", action="store_true")
     ap.add_argument("--yes", action="store_true")
     args = ap.parse_args()
-    print(f"wrote {build(args.kaggle_handle)}")
+    build(args.kaggle_handle)
+    print(f"wrote {OUT} and {OUT_COLAB}")
     if args.push:
         if not args.yes:
             raise SystemExit("dry run: add --yes to upload the notebook to Kaggle")

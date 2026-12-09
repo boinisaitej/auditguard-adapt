@@ -1,0 +1,12 @@
+# payments service configuration (synthetic example; not real credentials)
+service:
+  name: payments
+  port: 8080
+database:
+  host: db.internal
+  sslmode: disable
+  user: payments_app
+  password: Winter2026!demo
+partner_api:
+  base_url: http://partner.example.com/v1
+  api_key: demo-not-a-real-key-7f3a9c21

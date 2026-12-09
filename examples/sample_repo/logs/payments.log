@@ -1,0 +1,7 @@
+2026-11-02T08:14:01Z INFO  [payments] service started port=8080
+2026-11-02T08:14:05Z INFO  [payments] health check ok
+2026-11-02T08:15:22Z INFO  [payments] order 88231 created amount=1499
+2026-11-02T08:15:23Z WARN  [payments] charge failed for customer anita.verma@example.com upi=anita.verma@okaxis pan=ABCPV1234K
+2026-11-02T08:15:24Z DEBUG [payments] retrying with Authorization: Bearer demoTokenNotReal0123456789
+2026-11-02T08:16:40Z INFO  [payments] order 88232 created amount=299
+2026-11-02T08:17:02Z INFO  [payments] cache refreshed entries=412
