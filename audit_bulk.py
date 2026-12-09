@@ -197,6 +197,74 @@ def suspicious(piece: Piece) -> bool:
     return bool(scan_pii(piece.text)) or bool(RISK_WORDS.search(piece.text))
 
 
+def collect_pieces(paths: list[Path]) -> list[Piece]:
+    pieces: list[Piece] = []
+    for root in paths:
+        for f in iter_files(root):
+            pieces += pieces_for(f, root)
+    return pieces
+
+
+def run_bulk(paths: list[Path], model: str, ollama_url: str, *, audit_all: bool = False, limit: int | None = None,
+             log=lambda *_: None, progress=lambda done, total, loc: None):  # fmt: skip
+    """Split every input into pieces, audit them, return (summary, piece results, findings)."""
+    pieces = collect_pieces(paths)
+    todo = [p for p in pieces if audit_all or suspicious(p)]
+    if limit:
+        todo = todo[:limit]
+    log(f"{len(pieces)} pieces from {len({p.source for p in pieces})} file(s); auditing {len(todo)}"
+        f"{'' if audit_all else ' (pre-filter skipped the rest: no PII, no risk words)'}")  # fmt: skip
+    results: list[PieceResult] = []
+    findings: list[Finding] = []
+    todo_ids = {id(p) for p in todo}
+    t_start = time.time()
+    progress(0, len(todo), "")
+    for p in pieces:
+        lines = f"{p.start_line}-{p.end_line}"
+        if id(p) not in todo_ids:
+            results.append(PieceResult(p.source, p.page, lines, "skipped"))
+            continue
+        loc = f"{p.source}{f' p{p.page}' if p.page else ''}:{lines}"
+        try:
+            report, secs = audit(p.text, model, ollama_url)
+        except Exception as e:  # keep going: one bad piece must not stop a repo scan
+            results.append(PieceResult(p.source, p.page, lines, "error", error=f"{type(e).__name__}: {e}"[:300]))
+            log(f"  ! {loc}: {type(e).__name__}")
+        else:
+            vs = [v.model_dump() for v in report.violations]
+            results.append(PieceResult(p.source, p.page, lines, "audited", report.doc_type, report.is_compliant,
+                                       len(scan_pii(p.text)), round(secs, 1), None, report.redacted_text, vs))  # fmt: skip
+            for v in report.violations:
+                findings.append(Finding(p.source, p.page, lines, v.rule_id, v.severity, v.evidence_quote, v.suggested_redline))
+            log(f"  [{sum(r.status != 'skipped' for r in results)}/{len(todo)}] {loc}  ->  "
+                f"{', '.join(v['rule_id'] for v in vs) or 'ok'}  ({secs:.0f}s)")  # fmt: skip
+        progress(sum(r.status not in ("skipped",) for r in results), len(todo), loc)
+    summary = {
+        "inputs": [str(x) for x in paths],
+        "files": len({p.source for p in pieces}),
+        "pieces_total": len(pieces),
+        "pieces_audited": sum(r.status == "audited" for r in results),
+        "pieces_skipped": sum(r.status == "skipped" for r in results),
+        "pieces_error": sum(r.status == "error" for r in results),
+        "violations": len(findings),
+        "by_rule": dict(Counter(f.rule_id for f in findings).most_common()),
+        "by_severity": dict(Counter(f.severity for f in findings).most_common()),
+        "files_with_violations": sorted({f.source for f in findings}),
+        "seconds": round(time.time() - t_start, 1),
+    }
+    return summary, results, findings
+
+
+def findings_csv(findings: list[Finding]) -> str:
+    import io
+
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=list(Finding.__dataclass_fields__))
+    w.writeheader()
+    w.writerows(asdict(f) for f in findings)
+    return buf.getvalue()
+
+
 # --------------------------------------------------------------------------- #
 # main
 # --------------------------------------------------------------------------- #
@@ -211,64 +279,17 @@ def main() -> None:
     ap.add_argument("--ollama-url", default="http://127.0.0.1:11434")
     args = ap.parse_args()
 
-    pieces: list[Piece] = []
     for raw in args.paths:
-        root = Path(raw)
-        if not root.exists():
+        if not Path(raw).exists():
             ap.error(f"{raw} not found")
-        for f in iter_files(root):
-            pieces += pieces_for(f, root)
-    todo = [p for p in pieces if args.all or suspicious(p)]
-    if args.limit:
-        todo = todo[: args.limit]
-    print(f"{len(pieces)} pieces from {len({p.source for p in pieces})} file(s); auditing {len(todo)}"
-          f"{'' if args.all else ' (pre-filter skipped the rest: no PII, no risk words)'}")  # fmt: skip
-
-    results: list[PieceResult] = []
-    findings: list[Finding] = []
-    todo_ids = {id(p) for p in todo}
-    t_start = time.time()
-    for i, p in enumerate(pieces):
-        lines = f"{p.start_line}-{p.end_line}"
-        if id(p) not in todo_ids:
-            results.append(PieceResult(p.source, p.page, lines, "skipped"))
-            continue
-        loc = f"{p.source}{f' p{p.page}' if p.page else ''}:{lines}"
-        try:
-            report, secs = audit(p.text, args.model, args.ollama_url)
-        except Exception as e:  # keep going: one bad piece must not stop a repo scan
-            results.append(PieceResult(p.source, p.page, lines, "error", error=f"{type(e).__name__}: {e}"[:300]))
-            print(f"  ! {loc}: {type(e).__name__}")
-            continue
-        vs = [v.model_dump() for v in report.violations]
-        results.append(PieceResult(p.source, p.page, lines, "audited", report.doc_type, report.is_compliant,
-                                   len(scan_pii(p.text)), round(secs, 1), None, report.redacted_text, vs))  # fmt: skip
-        for v in report.violations:
-            findings.append(Finding(p.source, p.page, lines, v.rule_id, v.severity, v.evidence_quote, v.suggested_redline))
-        done = sum(r.status != "skipped" for r in results)
-        flag = ", ".join(v["rule_id"] for v in vs) or "ok"
-        print(f"  [{done}/{len(todo)}] {loc}  ->  {flag}  ({secs:.0f}s)")
+    summary, results, findings = run_bulk([Path(x) for x in args.paths], args.model, args.ollama_url,
+                                          audit_all=args.all, limit=args.limit, log=print)  # fmt: skip
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    summary = {
-        "inputs": args.paths,
-        "pieces_total": len(pieces),
-        "pieces_audited": sum(r.status == "audited" for r in results),
-        "pieces_skipped": sum(r.status == "skipped" for r in results),
-        "pieces_error": sum(r.status == "error" for r in results),
-        "violations": len(findings),
-        "by_rule": dict(Counter(f.rule_id for f in findings).most_common()),
-        "by_severity": dict(Counter(f.severity for f in findings).most_common()),
-        "files_with_violations": sorted({f.source for f in findings}),
-        "seconds": round(time.time() - t_start, 1),
-    }
     out.with_suffix(".json").write_text(json.dumps({"summary": summary, "pieces": [asdict(r) for r in results]},
                                                    indent=2, ensure_ascii=False), encoding="utf-8")  # fmt: skip
-    with out.with_suffix(".csv").open("w", newline="", encoding="utf-8-sig") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(Finding.__dataclass_fields__))
-        w.writeheader()
-        w.writerows(asdict(f) for f in findings)
+    out.with_suffix(".csv").write_text(findings_csv(findings), encoding="utf-8-sig")
 
     print(f"\n{summary['violations']} violation(s) in {len(summary['files_with_violations'])} file(s); "
           f"{summary['pieces_audited']} pieces audited, {summary['pieces_skipped']} skipped, "

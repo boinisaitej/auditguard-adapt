@@ -3,16 +3,31 @@
 
     python app.py            # then open http://localhost:7860
 
+Paste one document, or upload files / a whole folder (PDF, text, logs, code, config): uploads are split into
+model-sized pieces by audit_bulk.run_bulk, audited, and summarised with a CSV download. Uploaded files are
+written to a temporary folder and deleted as soon as the audit ends.
+
 Needs `ollama serve` with the `auditguard-adapt` model (see README). Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import tempfile
+import threading
+import uuid
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from audit import DEMOS, audit
+from audit_bulk import findings_csv, run_bulk
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_FILES = 500
+JOBS: dict[str, dict] = {}
 
 PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>AuditGuard-Adapt</title>
@@ -45,6 +60,18 @@ PAGE = r"""<!DOCTYPE html>
   .CRITICAL { background:var(--crit); } .HIGH { background:var(--high); } .MEDIUM { background:var(--med); } .LOW { background:var(--low); }
   .q { color:var(--muted); margin-top:4px; } .muted { color:var(--muted); }
   details { margin-top:14px; } summary { cursor:pointer; color:var(--muted); }
+  .wide { grid-column:1 / -1; }
+  .drop { border:2px dashed #334155; border-radius:12px; padding:18px; text-align:center; color:var(--muted); }
+  .drop.over { border-color:var(--accent); color:var(--text); }
+  input[type=file] { display:none; }
+  label.btn { background:transparent; color:var(--accent); border:1px solid var(--accent); border-radius:10px;
+              padding:9px 18px; font-weight:600; font-size:15px; cursor:pointer; }
+  .bar { height:10px; background:var(--bg); border-radius:6px; overflow:hidden; margin:10px 0; }
+  .bar > div { height:100%; background:var(--accent); width:0; transition:width .4s; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-top:10px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #334155; vertical-align:top; }
+  th { color:var(--muted); font-weight:600; } td code { font-size:13px; }
+  .chips span { display:inline-block; background:var(--bg); border-radius:8px; padding:4px 10px; margin:4px 6px 0 0; }
 </style></head><body>
 <header><h1>AuditGuard-Adapt</h1>
 <p>Offline DPDP / SLA / security auditor · Qwen3.5-4B fine-tuned with Adaption · __TAGLINE__</p>__BANNER__</header>
@@ -59,6 +86,18 @@ PAGE = r"""<!DOCTYPE html>
     </div>
   </section>
   <section class="card" id="out"><h2>Report</h2><p class="muted">Results appear here. All data shown in the examples is synthetic.</p></section>
+  <section class="card wide">
+    <h2>Files &amp; folders</h2>
+    <div class="drop" id="drop">Drop files here, or choose: PDF (with a text layer), .txt, .log, .md, code and config files, or a whole folder / repo.
+      <div class="row" style="justify-content:center">
+        <label class="btn">Choose files<input type="file" id="files" multiple></label>
+        <label class="btn">Choose folder<input type="file" id="folder" webkitdirectory></label>
+        <button id="bulk" disabled>Audit files</button>
+      </div>
+      <div id="picked" class="muted" style="margin-top:8px">No files chosen.</div>
+    </div>
+    <div id="bulkout"></div>
+  </section>
 </main>
 <script>
 const DEMOS = __DEMOS__;
@@ -86,6 +125,64 @@ $("go").onclick = async () => {
     $("out").innerHTML = `<h2>Report</h2><p class="bad">Error: ${esc(String(e.message || e))}</p><p class="muted">Is Ollama running with the auditguard-adapt model?</p>`;
   } finally { $("go").disabled = false; $("go").textContent = "Audit"; }
 };
+
+// ---------- files & folders ----------
+let picked = [];
+const SKIP = /(^|\/)(\.git|node_modules|\.venv|venv|__pycache__|dist|build)\//;
+function setPicked(list) {
+  picked = [...list].filter((f) => !SKIP.test(f.webkitRelativePath || f.name));
+  const mb = picked.reduce((s, f) => s + f.size, 0) / 1048576;
+  $("picked").textContent = picked.length ? `${picked.length} file(s), ${mb.toFixed(1)} MB selected` : "No files chosen.";
+  $("bulk").disabled = !picked.length;
+}
+$("files").onchange = (e) => setPicked(e.target.files);
+$("folder").onchange = (e) => setPicked(e.target.files);
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); setPicked(e.dataTransfer.files); };
+const b64 = (buf) => { let s = ""; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
+$("bulk").onclick = async () => {
+  $("bulk").disabled = true;
+  const out = $("bulkout");
+  out.innerHTML = '<p class="muted">Uploading to this machine\'s local server...</p>';
+  try {
+    const files = [];
+    for (const f of picked) files.push({path: f.webkitRelativePath || f.name, data: b64(await f.arrayBuffer())});
+    const r = await fetch("/bulk", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({files})});
+    const d = await r.json(); if (!r.ok) throw new Error(d.error || r.statusText);
+    await poll(d.job);
+  } catch (e) {
+    out.innerHTML = `<p class="bad">Error: ${esc(String(e.message || e))}</p>`;
+  } finally { $("bulk").disabled = !picked.length; }
+};
+async function poll(job) {
+  const out = $("bulkout");
+  for (;;) {
+    const d = await (await fetch("/job/" + job)).json();
+    if (d.state === "error") throw new Error(d.error);
+    if (d.state === "done") return showBulk(d, job);
+    const pct = d.total ? Math.round(100 * d.done / d.total) : 0;
+    out.innerHTML = `<p class="muted">${esc(d.message || "Splitting files into pieces...")}</p>
+      <div class="bar"><div style="width:${pct}%"></div></div>
+      <p class="muted">${d.done || 0} of ${d.total || "?"} pieces audited ${d.loc ? "· " + esc(d.loc) : ""}</p>`;
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+}
+function showBulk(d, job) {
+  const s = d.summary;
+  const chips = Object.entries(s.by_rule).map(([k, v]) => `<span><b>${k}</b> × ${v}</span>`).join("") || "";
+  const rows = d.findings.map((f) => `<tr><td>${esc(f.source)}</td><td>${f.page ?? ""}</td><td>${f.lines}</td>
+      <td><b>${f.rule_id}</b></td><td><span class="sev ${f.severity}">${f.severity}</span></td>
+      <td><code>${tags(f.evidence_quote)}</code></td><td>${esc(f.suggested_redline)}</td></tr>`).join("");
+  $("bulkout").innerHTML = `
+    <div class="verdict ${s.violations ? "bad" : "ok"}">${s.violations ? `${s.violations} violation(s) in ${s.files_with_violations.length} file(s)` : "No violations found"}</div>
+    <p class="muted">${s.files} file(s) · ${s.pieces_total} pieces · ${s.pieces_audited} audited · ${s.pieces_skipped} skipped by the pre-filter (no PII, no risk words) · ${s.pieces_error} errors · ${s.seconds.toFixed(0)} s</p>
+    <div class="chips">${chips}</div>
+    <div class="row"><a href="/job/${job}/csv" download="auditguard-report.csv"><button class="ghost">Download CSV</button></a>
+      <a href="/job/${job}/json" download="auditguard-report.json"><button class="ghost">Download JSON</button></a></div>
+    ${rows ? `<table><tr><th>File</th><th>Page</th><th>Lines</th><th>Rule</th><th>Severity</th><th>Evidence (redacted)</th><th>Fix</th></tr>${rows}</table>` : ""}`;
+}
 </script></body></html>"""
 
 EXTRA_DEMO = {
@@ -94,6 +191,24 @@ EXTRA_DEMO = {
         "prior written approval and is limited to countries not restricted by the Central Government."
     )
 }
+
+
+def _run_job(job_id: str, tmp: tempfile.TemporaryDirectory, model: str, url: str) -> None:
+    job = JOBS[job_id]
+
+    def progress(done: int, total: int, loc: str) -> None:
+        job.update(done=done, total=total, loc=loc)
+
+    try:
+        summary, results, findings = run_bulk([Path(tmp.name)], model, url, progress=progress,
+                                              log=lambda m: job.update(message=m) if "pieces from" in m else None)  # fmt: skip
+        summary["inputs"] = ["(uploaded files)"]
+        job.update(state="done", summary=summary, findings=[asdict(f) for f in findings],
+                   pieces=[asdict(r) for r in results], csv=findings_csv(findings))  # fmt: skip
+    except Exception as e:  # report to the page instead of dying silently
+        job.update(state="error", error=f"{type(e).__name__}: {e}"[:500])
+    finally:
+        tmp.cleanup()  # uploaded files never outlive the audit
 
 
 def make_handler(model: str, url: str, public: bool = False) -> type[BaseHTTPRequestHandler]:
@@ -118,10 +233,26 @@ def make_handler(model: str, url: str, public: bool = False) -> type[BaseHTTPReq
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, code: int, obj: object) -> None:
+            self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json")
+
         def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/job/"):
+                parts = self.path.split("/")
+                job = JOBS.get(parts[2]) if len(parts) > 2 else None
+                if job is None:
+                    return self._json(404, {"error": "unknown job"})
+                if len(parts) == 4 and parts[3] == "csv" and job["state"] == "done":
+                    return self._send(200, job["csv"].encode("utf-8-sig"), "text/csv; charset=utf-8")
+                if len(parts) == 4 and parts[3] == "json" and job["state"] == "done":
+                    body = {"summary": job["summary"], "pieces": job["pieces"]}
+                    return self._send(200, json.dumps(body, indent=2, ensure_ascii=False).encode("utf-8"), "application/json")
+                return self._json(200, {k: v for k, v in job.items() if k not in ("csv", "pieces")})
             self._send(200, page, "text/html; charset=utf-8")
 
         def do_POST(self) -> None:  # noqa: N802
+            if self.path == "/bulk":
+                return self._bulk()
             if self.path != "/audit":
                 return self._send(404, b"{}", "application/json")
             try:
@@ -131,6 +262,30 @@ def make_handler(model: str, url: str, public: bool = False) -> type[BaseHTTPReq
                 self._send(200, json.dumps(body).encode(), "application/json")
             except Exception as e:  # surface model/schema errors to the page
                 self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"[:500]}).encode(), "application/json")
+
+        def _bulk(self) -> None:
+            size = int(self.headers.get("Content-Length", 0))
+            if size > MAX_UPLOAD_BYTES * 4 // 3 + 65536:
+                return self._json(413, {"error": f"upload too large (limit {MAX_UPLOAD_BYTES // 1048576} MB); use audit_bulk.py for big repos"})
+            try:
+                files = json.loads(self.rfile.read(size))["files"]
+            except Exception:
+                return self._json(400, {"error": "bad upload"})
+            if not files or len(files) > MAX_UPLOAD_FILES:
+                return self._json(400, {"error": f"choose 1-{MAX_UPLOAD_FILES} files; use audit_bulk.py for bigger repos"})
+            tmp = tempfile.TemporaryDirectory(prefix="auditguard-")
+            root = Path(tmp.name)
+            for f in files:
+                parts = [x for x in str(f.get("path", "")).replace("\\", "/").split("/") if x not in ("", ".", "..")]
+                if not parts:
+                    continue
+                dest = root.joinpath(*parts)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(base64.b64decode(f.get("data", "")))
+            job_id = uuid.uuid4().hex[:12]
+            JOBS[job_id] = {"state": "running", "done": 0, "total": 0, "loc": "", "message": ""}
+            threading.Thread(target=_run_job, args=(job_id, tmp, model, url), daemon=True).start()
+            self._json(200, {"job": job_id})
 
         def log_message(self, fmt: str, *args: object) -> None:
             pass
