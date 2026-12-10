@@ -29,6 +29,7 @@ PII redaction recall 55.1% → 98.4%. On a fresh 60-document probe v2 reaches 99
 
 ## Try it
 
+* **Video walkthrough (5:43):** https://youtu.be/uGi1ToxW7Vk
 * **One click, free GPU:** [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/boinisaitej/auditguard-adapt/blob/main/notebooks/auditguard_adapt_colab.ipynb) (Google Colab, model downloaded from Hugging Face, no account or key needed)
   or the Kaggle notebook https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo (both built by `kaggle_notebook.py`).
 * **Any device, no API key:** install [Ollama](https://ollama.com), then `ollama run hf.co/boinisaitej/auditguard-adapt-4b-GGUF`.

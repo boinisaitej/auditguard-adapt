@@ -129,7 +129,7 @@ Thanks to the Adaption and HackCulture teams for the platform and credits.
 **First comment** (post right after publishing)
 
 ```
-🎥 Full walkthrough: <YOUR YOUTUBE LINK>
+🎥 Full walkthrough: https://youtu.be/uGi1ToxW7Vk
 🤗 Model: https://huggingface.co/boinisaitej/auditguard-adapt-4b
 📊 Data: https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data
 🏆 Kaggle: https://www.kaggle.com/models/saitejboini/auditguard-adapt

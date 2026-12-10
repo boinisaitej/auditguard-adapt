@@ -13,7 +13,7 @@ explainer link and LinkedIn post link to *Supporting resources* if you have post
 | Kaggle | https://www.kaggle.com/models/saitejboini/auditguard-adapt |
 | Dataset | https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data |
 | Project repository | https://github.com/boinisaitej/auditguard-adapt |
-| Supporting resources | Adaption Visualize chart: https://adaptionlabs.ai/app/chat/visualize/a6009544-1b35-43a8-859c-73f16a090085 · Try it in one click: https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo · Model card (HF README) · Results: https://github.com/boinisaitej/auditguard-adapt/blob/main/results/final/benchmark.md |
+| Supporting resources | Demo video (5:43): https://youtu.be/uGi1ToxW7Vk · Adaption Visualize chart: https://adaptionlabs.ai/app/chat/visualize/a6009544-1b35-43a8-859c-73f16a090085 · Try it in one click: https://www.kaggle.com/code/saitejboini/auditguard-adapt-demo · Model card (HF README) · Results: https://github.com/boinisaitej/auditguard-adapt/blob/main/results/final_v2/benchmark.md |
 
 ## Idea description (paste as-is)
 
