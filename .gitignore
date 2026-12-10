@@ -22,6 +22,14 @@ results/baseline/*
 !results/baseline/benchmark.md
 !results/baseline/summary.json
 !STATUS.md
+!results/final_v2/
+results/final_v2/*
+!results/final_v2/benchmark.md
+!results/final_v2/summary.json
+!results/probe_v2_v2/
+results/probe_v2_v2/*
+!results/probe_v2_v2/benchmark.md
+!results/probe_v2_v2/summary.json
 
 # Datasets are synthetic but full of fake keys/PII by design: hosted on Hugging Face, not GitHub.
 # Regenerate holdout + seeds exactly with `python generate_seeds.py` (fixed seed).
@@ -34,3 +42,6 @@ video/*.srt
 video/remotion/node_modules/
 video/remotion/public/
 video/remotion/out/
+
+# local run logs
+logs/

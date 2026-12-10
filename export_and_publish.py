@@ -180,9 +180,14 @@ def _release_dir(args: argparse.Namespace) -> Path:
         shutil.rmtree(stage)
     shutil.copytree(MERGED, stage)
     shutil.copy("MODEL_CARD.md", stage / "README.md")
-    for extra in ["results/benchmark.md", "results/summary.json", "schema.py", "prompts.py", "eval_benchmark.py"]:
-        if Path(extra).exists():
-            shutil.copy(extra, stage / Path(extra).name)
+    extras = {  # served name -> source; the benchmark of the released model plus the fresh probe
+        "benchmark.md": "results/final_v2/benchmark.md", "summary.json": "results/final_v2/summary.json",
+        "probe_benchmark.md": "results/probe_v2_v2/benchmark.md", "probe_summary.json": "results/probe_v2_v2/summary.json",
+        "schema.py": "schema.py", "prompts.py": "prompts.py", "eval_benchmark.py": "eval_benchmark.py",
+    }
+    for name, src in extras.items():
+        if Path(src).exists():
+            shutil.copy(src, stage / name)
     return stage
 
 

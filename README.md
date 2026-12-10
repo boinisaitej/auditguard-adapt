@@ -6,6 +6,11 @@ redacted, the exact rules it breaks from a fixed 10-rule rulebook, grounded evid
 compliant redline for each.
 
 Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve + Blueprint + Expand → AutoScientist → Visualize → release).
+Visualize chart of the training data's rule coverage: https://adaptionlabs.ai/app/chat/visualize/a6009544-1b35-43a8-859c-73f16a090085
+
+**Results** (250-document holdout, never trained on): violation F1 69.4% (base Qwen3.5-4B) → 91.0% (v1) → **95.5% (v2, released)**,
+PII redaction recall 55.1% → 98.4%. On a fresh 60-document probe v2 reaches 99.1% F1. Full tables: [MODEL_CARD.md](MODEL_CARD.md),
+`results/final_v2/benchmark.md`, `results/probe_v2_v2/benchmark.md`.
 
 **Data:** [boinisaitej/auditguard-adapt-data](https://huggingface.co/datasets/boinisaitej/auditguard-adapt-data) (synthetic; regenerate holdout + seeds with `python generate_seeds.py`).
 
@@ -39,7 +44,7 @@ Built for the Adaption Adaptive Intelligence Challenge (Adaptive Data: Improve +
   25 MB / 500 files). Identical pieces (repeated log blocks) are audited once; a broken or unsupported file is
   listed as skipped with the reason instead of stopping the run; a long web-app audit can be stopped and still
   reports what it finished. Scanned PDFs need OCR first (e.g. `ocrmypdf`).
-* **Explainer video:** `python video/make_video.py` builds the start-to-end walkthrough.
+* **Hackathon video:** `python video/make_hackathon_video.py`, then `npx remotion render Hackathon` in `video/remotion` (older walkthrough: `python video/make_video.py`).
 
 ## Quickstart
 

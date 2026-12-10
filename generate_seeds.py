@@ -641,6 +641,133 @@ def generate_contract_augmentation(n: int, rng: random.Random, seen: set[str]) -
     return records
 
 
+# --------------------------------------------------------------------------- #
+# SLA-03 targeted fix (v2). Error analysis of v1 on the holdout: SLA-03 recall 7/17, every miss a
+# "service credits are the sole remedy" clause. Cause: the seed split held NO sole-remedy
+# violation, only the compliant trap "sole remedy, except ... may terminate", so v1 learned
+# "sole remedy => compliant". The fix adds contrastive pairs. Three disjoint wordings:
+#   holdout (unchanged)  |  SLA03_TRAIN_* (training)  |  SLA03_PROBE_* (fresh test, never trained on)
+# --------------------------------------------------------------------------- #
+
+SLA03_TRAIN_VIOLATING = [
+    "<<Service credits shall be the only remedy available to the Customer for any unavailability of the Service>>, including repeated or prolonged outages.",
+    "<<The Customer's exclusive recourse for missed availability targets is the service credit regime in Schedule 3>>, and no termination right arises from SLA failures.",
+    "<<Apart from service credits, the Customer shall have no remedy for SLA breaches>>, however many months the target is missed.",
+    "<<Service credits constitute full and final compensation for any SLA failure>>, and the Customer waives all other rights in respect of downtime.",
+    "{vendor} commits to <<{low_pct}% monthly availability>>, with service credits for any shortfall.",
+    "Availability is provided <<on a best-efforts basis with no uptime commitment>>.",
+]
+SLA03_TRAIN_COMPLIANT = [
+    ("Service credits are the exclusive remedy for an individual SLA miss; if the SLA is missed in three or more months of any rolling twelve-month period, the Customer may also terminate without penalty.", True),
+    ("{vendor} shall provide at least {hi_pct}% monthly availability; shortfalls earn service credits under Schedule 3, and failure in three months of any rolling 12 entitles the Customer to terminate for cause.", True),
+    ("Service credits do not limit the Customer's right to terminate where availability falls below target in three or more months within any twelve-month period.", True),
+    ("{vendor} guarantees monthly availability of {hi_pct}%, backed by the service credits in Schedule 3.", False),
+]
+SLA03_PROBE_VIOLATING = [
+    "<<Credits under the SLA are the sole and exclusive compensation for downtime>>, and persistent unavailability shall not entitle the Customer to terminate.",
+    "<<The Customer's only remedy for service interruptions is a credit against future invoices>>, regardless of frequency or duration.",
+    "<<Uptime is targeted at {low_pct}% per calendar month>>.",
+    "<<No uptime level is guaranteed>>; the Vendor will endeavour to restore service promptly.",
+]
+SLA03_PROBE_COMPLIANT = [
+    ("Credits for missed uptime are the Customer's primary remedy, but three or more missed months in a rolling year permit termination without penalty.", True),
+    ("The Vendor guarantees {hi_pct}% uptime each month, with credits payable under Schedule 3.", False),
+]
+
+
+def generate_sla03_set(n: int, rng: random.Random, seen: set[str], violating: list[str],
+                       compliant: list[tuple[str, bool]], prefix: str, p_violation: float,
+                       rule: str = "SLA-03") -> list[EvalRecord]:  # fmt: skip
+    """Contracts that each contain one SLA-03 clause (violating or its compliant contrast) mixed with
+    ordinary seed-split clauses, so the model must decide on the SLA-03 wording, not on context."""
+    other_rules = [r for r in THIN_CONTRACT_RULES if r != rule]
+    plain = [c for c in COMPLIANT_CLAUSES if not c[1]][0::2]
+    records: list[EvalRecord] = []
+    attempts = 0
+    while len(records) < n:
+        attempts += 1
+        if attempts > n * 50:
+            raise RuntimeError("could not generate enough unique SLA-03 documents")
+        doc = DocBuilder("contract_clause")
+        ctx = _contract_ctx(rng)
+        clauses = []
+        if rng.random() < p_violation:
+            text, evidence = _render(rng.choice(violating), ctx)
+            clauses.append(text)
+            doc.add_violation(rule, evidence[0])
+        else:
+            template, is_trap = rng.choice(compliant)
+            clauses.append(_render(template, ctx)[0])
+            if is_trap:
+                doc.tags.add("subtle_trap")
+        if rng.random() < 0.35:  # sometimes a second, unrelated violation
+            rule_id = rng.choice(other_rules)
+            text, evidence = _render(rng.choice(_for_split(VIOLATING_CLAUSES[rule_id], "seed")), ctx)
+            clauses.append(text)
+            doc.add_violation(rule_id, evidence[0])
+        for template, _ in rng.sample(plain, rng.randint(0, 2)):
+            clauses.append(_render(template, ctx)[0])
+        rng.shuffle(clauses)
+        section = rng.randint(3, 18)
+        numbered = rng.random() < 0.6
+        doc.parts.extend(f"{section}.{i} {c}" if numbered else c for i, c in enumerate(clauses, 1))
+        if rng.random() < 0.4:
+            doc.parts.append(_contract_pii_part(rng, doc, ctx))
+        doc.tags.add(f"{rule.lower()}_targeted")
+        record = doc.build(f"{prefix}-{len(records):04d}", rng.choice(["\n", " "]))
+        if record.input_text in seen:
+            continue
+        seen.add(record.input_text)
+        records.append(record)
+    return records
+
+
+
+# v2 error analysis also found two smaller gaps of the same kind (holdout-only templates):
+#   SLA-01: compliant capped-with-carve-outs clauses flagged (4 FP); "disclaims all liability" missed.
+#   DPDP-01: remote *access* from any country not recognised as a transfer (3 FN).
+TARGETED_V2: dict[str, dict[str, list]] = {
+    "SLA-01": {
+        "train_v": [
+            "<<The Vendor shall have no liability whatsoever for data breaches caused by its systems or staff>>.",
+            "<<The Vendor's total liability, including for data breaches, is capped at INR {small_amount}>>.",
+            "<<In no event shall the Vendor be responsible for any leak of Customer Personal Data>>, howsoever arising.",
+            "Liability for confidentiality and data-protection breaches <<shall not exceed one month's fees>>.",
+        ],
+        "train_c": [
+            ("The Vendor's liability is limited to the fees paid in the {ok_months} months before the claim, but this limit does not apply to breaches of data-protection obligations, confidentiality or indemnities.", True),
+            ("Aggregate liability under this Agreement is capped at the annual fees, save that no cap applies to data breaches, confidentiality breaches or indemnities.", True),
+            ("Neither party excludes or limits its liability for breach of its data-protection obligations.", False),
+        ],
+        "probe_v": [
+            "<<Vendor accepts no responsibility for compromise of personal data held on its platform>>.",
+            "<<All claims, including those arising from personal data breaches, are limited to INR {small_amount} in total>>.",
+        ],
+        "probe_c": [
+            ("Liability is capped at twelve months' fees; the cap excludes data-protection breaches, confidentiality breaches and indemnity claims.", True),
+        ],
+    },
+    "DPDP-01": {
+        "train_v": [
+            "<<Customer Personal Data may be viewed by the Vendor's offshore support teams in any jurisdiction>>.",
+            "<<Engineers of {vendor}'s overseas affiliates may log in to production systems containing Customer Personal Data from any location>>.",
+            "<<The Vendor may route Customer Personal Data through sub-processors worldwide>> without notice.",
+        ],
+        "train_c": [
+            ("Remote access to Customer Personal Data is restricted to Vendor staff located in India.", False),
+            ("Offshore support staff may view only masked records that contain no personal data.", True),
+            ("Backups of Customer Personal Data shall be stored only in Indian regions approved in writing by the Customer.", False),
+        ],
+        "probe_v": [
+            "<<Customer Personal Data may be remotely accessed by Vendor engineers from outside India as needed>>.",
+            "<<Personal data may be mirrored to the Vendor's disaster-recovery site in any country>>.",
+        ],
+        "probe_c": [
+            ("Only India-based support personnel may access Customer Personal Data, and overseas teams see anonymised tickets only.", True),
+        ],
+    },
+}
+
 def seed_row(rec: EvalRecord) -> dict:
     """Row format for Adaption upload: map prompt->document, completion->completion."""
     return {
@@ -675,11 +802,46 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--out-dir", type=Path, default=Path("data"))
     p.add_argument("--aug-contracts", type=int, default=0,
                    help="ONLY write data/seed_contracts_aug.jsonl with N extra seed-template contracts")
+    p.add_argument("--sla03-train", type=int, default=0,
+                   help="ONLY write data/seed_sla03_targeted.jsonl (N training docs) and data/probe_sla03.jsonl")
+    p.add_argument("--sla03-probe", type=int, default=60, help="size of the fresh SLA-03 probe set")
+    p.add_argument("--targeted-v2", type=int, default=0,
+                   help="ONLY write data/seed_targeted_v2.jsonl (N docs per SLA-01/DPDP-01) and data/probe_v2.jsonl (N/5 per rule)")
     args = p.parse_args(argv)
 
     seen: set[str] = set()
     holdout = generate("holdout", args.holdout, random.Random(args.seed), seen)
     seeds = generate("seed", args.seeds, random.Random(args.seed + 1), seen)
+
+    if args.targeted_v2:
+        generate_contract_augmentation(500, random.Random(args.seed + 2), seen)
+        # reproduce the SLA-03 sets so their documents are marked as seen too
+        generate_sla03_set(300, random.Random(args.seed + 3), seen, SLA03_TRAIN_VIOLATING, SLA03_TRAIN_COMPLIANT, "sla03", 0.6)
+        generate_sla03_set(60, random.Random(args.seed + 4), seen, SLA03_PROBE_VIOLATING, SLA03_PROBE_COMPLIANT, "probe", 0.5)
+        train, probe = [], []
+        for i, (rule, t_) in enumerate(sorted(TARGETED_V2.items())):
+            tag = rule.lower().replace("-", "")
+            train += generate_sla03_set(args.targeted_v2, random.Random(args.seed + 10 + i), seen, t_["train_v"],
+                                        t_["train_c"], f"{tag}", 0.6, rule)  # fmt: skip
+            probe += generate_sla03_set(max(10, args.targeted_v2 // 5), random.Random(args.seed + 20 + i), seen,
+                                        t_["probe_v"], t_["probe_c"], f"probe-{tag}", 0.5, rule)  # fmt: skip
+        write_jsonl(args.out_dir / "seed_targeted_v2.jsonl", [json.dumps(seed_row(r), ensure_ascii=False) for r in train])
+        write_jsonl(args.out_dir / "probe_v2.jsonl", [r.model_dump_json() for r in probe])
+        print(describe("seed_targeted_v2", train))
+        print(describe("probe_v2", probe))
+        return
+
+    if args.sla03_train:
+        generate_contract_augmentation(500, random.Random(args.seed + 2), seen)  # mark v1 augmentation as seen
+        train = generate_sla03_set(args.sla03_train, random.Random(args.seed + 3), seen,
+                                   SLA03_TRAIN_VIOLATING, SLA03_TRAIN_COMPLIANT, "sla03", 0.6)  # fmt: skip
+        probe = generate_sla03_set(args.sla03_probe, random.Random(args.seed + 4), seen,
+                                   SLA03_PROBE_VIOLATING, SLA03_PROBE_COMPLIANT, "probe", 0.5)  # fmt: skip
+        write_jsonl(args.out_dir / "seed_sla03_targeted.jsonl", [json.dumps(seed_row(r), ensure_ascii=False) for r in train])
+        write_jsonl(args.out_dir / "probe_sla03.jsonl", [r.model_dump_json() for r in probe])
+        print(describe("seed_sla03_targeted", train))
+        print(describe("probe_sla03", probe))
+        return
 
     if args.aug_contracts:
         aug = generate_contract_augmentation(args.aug_contracts, random.Random(args.seed + 2), seen)

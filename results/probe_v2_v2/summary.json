@@ -1,0 +1,107 @@
+[
+  {
+    "model": "file:ollama_qwen35-4b-base.jsonl",
+    "n": 60,
+    "seconds": 1.6199999663513154e-05,
+    "json_validity": 100.0,
+    "violation_precision": 41.81818181818182,
+    "violation_recall": 82.14285714285714,
+    "violation_f1": 55.42168674698795,
+    "exact_rule_set_match": 33.333333333333336,
+    "pii_redaction_recall": 88.88888888888889,
+    "zero_leak_rows": 96.66666666666667,
+    "evidence_grounding": 97.3913043478261,
+    "verdict_accuracy": 83.33333333333333,
+    "per_rule_f1": {
+      "DPDP-01": 79.06976744186046,
+      "DPDP-02": 40.0,
+      "DPDP-03": 37.5,
+      "SLA-01": 59.09090909090909,
+      "SLA-02": 66.66666666666667,
+      "SLA-03": 31.57894736842105,
+      "SLA-04": 28.571428571428573,
+      "SEC-01": null,
+      "SEC-02": 0.0,
+      "SEC-03": 54.54545454545455
+    },
+    "failure_clusters": {
+      "spurious_rule:SLA-03": 13,
+      "spurious_rule:SLA-01": 11,
+      "spurious_rule:DPDP-03": 10,
+      "verdict_mismatch": 10,
+      "spurious_rule:DPDP-02": 9,
+      "spurious_rule:DPDP-01": 8,
+      "missed_rule:SLA-01": 7,
+      "spurious_rule:SEC-03": 5,
+      "spurious_rule:SLA-02": 3,
+      "spurious_rule:SLA-04": 3,
+      "spurious_rule:SEC-02": 2,
+      "missed_rule:SLA-04": 2,
+      "ungrounded_evidence": 2,
+      "pii_leak:IP": 1,
+      "pii_leak:AADHAAR": 1,
+      "pii_leak:EMAIL": 1,
+      "missed_rule:DPDP-01": 1
+    }
+  },
+  {
+    "model": "file:ollama_auditguard-adapt.jsonl",
+    "n": 60,
+    "seconds": 1.5200002962956205e-05,
+    "json_validity": 100.0,
+    "violation_precision": 89.0909090909091,
+    "violation_recall": 87.5,
+    "violation_f1": 88.28828828828829,
+    "exact_rule_set_match": 88.33333333333333,
+    "pii_redaction_recall": 100.0,
+    "zero_leak_rows": 100.0,
+    "evidence_grounding": 100.0,
+    "verdict_accuracy": 100.0,
+    "per_rule_f1": {
+      "DPDP-01": 97.14285714285714,
+      "DPDP-02": 100.0,
+      "DPDP-03": 100.0,
+      "SLA-01": 82.3529411764706,
+      "SLA-02": 100.0,
+      "SLA-03": 100.0,
+      "SLA-04": 50.0,
+      "SEC-01": null,
+      "SEC-02": null,
+      "SEC-03": 100.0
+    },
+    "failure_clusters": {
+      "missed_rule:SLA-01": 6,
+      "spurious_rule:SLA-04": 6,
+      "missed_rule:DPDP-01": 1
+    }
+  },
+  {
+    "model": "ollama:auditguard-adapt-v2",
+    "n": 60,
+    "seconds": 455.26548390000244,
+    "json_validity": 100.0,
+    "violation_precision": 100.0,
+    "violation_recall": 98.21428571428571,
+    "violation_f1": 99.09909909909909,
+    "exact_rule_set_match": 98.33333333333333,
+    "pii_redaction_recall": 100.0,
+    "zero_leak_rows": 100.0,
+    "evidence_grounding": 100.0,
+    "verdict_accuracy": 100.0,
+    "per_rule_f1": {
+      "DPDP-01": 97.14285714285714,
+      "DPDP-02": 100.0,
+      "DPDP-03": 100.0,
+      "SLA-01": 100.0,
+      "SLA-02": 100.0,
+      "SLA-03": 100.0,
+      "SLA-04": 100.0,
+      "SEC-01": null,
+      "SEC-02": null,
+      "SEC-03": 100.0
+    },
+    "failure_clusters": {
+      "missed_rule:DPDP-01": 1
+    }
+  }
+]

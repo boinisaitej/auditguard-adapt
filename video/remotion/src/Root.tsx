@@ -50,5 +50,19 @@ export const RemotionRoot: React.FC = () => (
         return { durationInFrames: framesOf(data.scenes), props: { data } };
       }}
     />
+    {/* hackathon.json is written by `python video/make_hackathon_video.py` */}
+    <Composition
+      id="Hackathon"
+      component={DemoVideo}
+      width={1920}
+      height={1080}
+      fps={FPS}
+      durationInFrames={FPS * 60}
+      defaultProps={{ data: null as DemoData | null }}
+      calculateMetadata={async () => {
+        const data: DemoData = await fetch(staticFile("hackathon.json")).then((r) => r.json());
+        return { durationInFrames: framesOf(data.scenes), props: { data } };
+      }}
+    />
   </>
 );

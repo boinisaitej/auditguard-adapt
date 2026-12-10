@@ -26,8 +26,19 @@ export type DemoScene = Base & {
   legend?: string[];
   rows?: [string, string, number][];
   links?: string[];
+  counters?: [string, string, string][];
+  funnel?: [string, number, string][];
+  series?: [string, string][];
+  items?: [string, number[]][];
+  highlight?: string[];
+  unit?: string;
+  max?: number;
+  note?: string;
+  raw?: string;
+  json?: string;
+  pii?: string[];
 };
-export type DemoData = { scenes: DemoScene[]; summary: Record<string, unknown> };
+export type DemoData = { scenes: DemoScene[]; summary: Record<string, unknown>; dir?: string; badges?: string[] };
 
 const C = {
   bg: "#0b1120", panel: "#152036", panel2: "#1e2b45", text: "#e2e8f0", muted: "#94a3b8",
@@ -346,7 +357,7 @@ const Timing: React.FC<{ s: DemoScene }> = ({ s }) => {
   );
 };
 
-const Outro: React.FC<{ s: DemoScene }> = ({ s }) => (
+const Outro: React.FC<{ s: DemoScene; badges?: string[] }> = ({ s, badges }) => (
   <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 18 }}>
     <Rise delay={0}><Shield size={150} /></Rise>
     <Rise delay={6}><div style={{ color: "white", fontSize: 100, fontWeight: 900 }}>{s.title}</div></Rise>
@@ -360,7 +371,7 @@ const Outro: React.FC<{ s: DemoScene }> = ({ s }) => (
     </div>
     <Rise delay={60}>
       <div style={{ display: "flex", gap: 24, marginTop: 30 }}>
-        {["Open weights", "Fully offline", "Fine-tuned with Adaption"].map((t) => (
+        {(badges ?? ["Open weights", "Fully offline", "Fine-tuned with Adaption"]).map((t) => (
           <div key={t} style={{ border: `2px solid ${C.good}`, color: C.good, borderRadius: 40, padding: "10px 26px", fontSize: 30, fontWeight: 700 }}>{t}</div>
         ))}
       </div>
@@ -368,8 +379,200 @@ const Outro: React.FC<{ s: DemoScene }> = ({ s }) => (
   </AbsoluteFill>
 );
 
+
+// ------------------------------------------------------------------ hackathon scenes
+const colorOf = (k: string) => (C as Record<string, string>)[k] ?? k;
+const fmtNum = (v: number, target: string) => {
+  const dec = (target.split(".")[1] ?? "").replace(/[^0-9]/g, "").length;
+  const num = v.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  return target.replace(/[\d,]+(\.\d+)?/, num);
+};
+
+const Counters: React.FC<{ s: DemoScene }> = ({ s }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const items = s.counters ?? [];
+  const per = (s.voice * fps * 0.8) / items.length;
+  const cols = items.length > 4 ? 3 : 2;
+  return (
+    <AbsoluteFill>
+      <Kicker text={s.kicker} title={s.title} />
+      <div style={{ position: "absolute", top: 330, left: 140, right: 140, display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 34 }}>
+        {items.map(([value, label, color], i) => {
+          const start = 10 + i * per;
+          const p = spring({ frame: frame - start, fps, config: { damping: 16 } });
+          const count = interpolate(frame - start, [0, 35], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+          const target = parseFloat(value.replace(/,/g, "").match(/[\d.]+/)?.[0] ?? "0");
+          const shown = /\d/.test(value) ? fmtNum(target * count, value) : value;
+          const c = colorOf(color);
+          return (
+            <div key={i} style={{ opacity: p, transform: `translateY(${(1 - p) * 60}px) scale(${0.92 + 0.08 * p})`, background: C.panel,
+              borderRadius: 26, padding: "30px 36px", borderLeft: `10px solid ${c}`, boxShadow: `0 0 ${30 * p}px ${c}33` }}>
+              <div style={{ fontSize: 92, fontWeight: 900, color: c, fontVariantNumeric: "tabular-nums" }}>{shown}</div>
+              <div style={{ fontSize: 33, color: C.text, lineHeight: 1.3, marginTop: 6 }}>{label}</div>
+            </div>
+          );
+        })}
+      </div>
+      {s.note && (
+        <Rise delay={s.voice * fps * 0.85}>
+          <div style={{ position: "absolute", top: 885, left: 0, right: 0, textAlign: "center", color: C.muted, fontSize: 28 }}>{s.note}</div>
+        </Rise>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+const Funnel: React.FC<{ s: DemoScene }> = ({ s }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const stages = s.funnel ?? [];
+  const max = Math.max(...stages.map((x) => x[1]));
+  const per = (s.voice * fps * 0.8) / stages.length;
+  const colors = [C.muted, C.violet, C.accent, C.warn, C.good];
+  return (
+    <AbsoluteFill>
+      <Kicker text={s.kicker} title={s.title} />
+      <div style={{ position: "absolute", top: 320, left: 140, right: 140, display: "flex", flexDirection: "column", gap: 22 }}>
+        {stages.map(([label, value, note], i) => {
+          const start = 10 + i * per;
+          const p = interpolate(frame - start, [0, 30], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+          const w = Math.max(0.06, value / max);
+          return (
+            <div key={label} style={{ display: "flex", alignItems: "center", gap: 28, opacity: Math.min(1, p * 2) }}>
+              <div style={{ width: 380, textAlign: "right", color: "white", fontSize: 36, fontWeight: 800 }}>{label}</div>
+              <div style={{ flex: 1, position: "relative", height: 92 }}>
+                <div style={{ width: `${w * 100 * p}%`, height: "100%", borderRadius: 18,
+                  background: `linear-gradient(90deg, ${colors[i % colors.length]}cc, ${colors[i % colors.length]})`,
+                  boxShadow: `0 0 30px ${colors[i % colors.length]}44`, display: "flex", alignItems: "center", paddingLeft: 26 }}>
+                  <span style={{ color: "#0b1120", fontSize: 46, fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>
+                    {Math.round(value * p).toLocaleString("en-US")}
+                  </span>
+                </div>
+              </div>
+              <div style={{ width: 430, color: C.muted, fontSize: 27, lineHeight: 1.25 }}>{note}</div>
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const HBars: React.FC<{ s: DemoScene }> = ({ s }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const items = s.items ?? [];
+  const series = s.series ?? [["", "accent"]];
+  const max = s.max ?? Math.max(...items.flatMap((x) => x[1]));
+  const hl = new Set(s.highlight ?? []);
+  const rowH = Math.min(62, 560 / items.length);
+  const barH = Math.max(12, (rowH - 14) / series.length);
+  const per = (s.voice * fps * 0.45) / series.length;
+  const pulse = 0.55 + 0.45 * Math.sin(frame / 7);
+  return (
+    <AbsoluteFill>
+      <Kicker text={s.kicker} title={s.title} />
+      <div style={{ position: "absolute", top: 236, right: 140, display: "flex", gap: 30 }}>
+        {series.filter(([n]) => n).map(([n, c], i) => (
+          <Rise key={n} delay={8 + i * per}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, color: C.text, fontSize: 29 }}>
+              <div style={{ width: 24, height: 24, borderRadius: 6, background: colorOf(c) }} />{n}
+            </div>
+          </Rise>
+        ))}
+      </div>
+      <div style={{ position: "absolute", top: 300, left: 140, right: 140 }}>
+        {items.map(([label, vals], r) => {
+          const isHl = hl.has(label);
+          return (
+            <div key={label} style={{ display: "flex", alignItems: "center", height: rowH, gap: 22, borderRadius: 12,
+              background: isHl ? `rgba(248,113,113,${0.10 + 0.08 * pulse})` : "transparent", padding: "0 12px",
+              outline: isHl ? `2px solid rgba(248,113,113,${0.5 * pulse + 0.3})` : "none" }}>
+              <div style={{ width: 330, color: isHl ? C.bad : C.text, fontSize: Math.min(32, rowH * 0.55), fontWeight: isHl ? 900 : 600, textAlign: "right" }}>{label}</div>
+              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 4 }}>
+                {vals.map((v, k) => {
+                  const p = interpolate(frame - (12 + k * per + r * 2), [0, 28], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+                  const c = colorOf(series[k]?.[1] ?? "accent");
+                  return (
+                    <div key={k} style={{ display: "flex", alignItems: "center", gap: 14, height: barH }}>
+                      <div style={{ width: `${(v / max) * 82 * p}%`, minWidth: 4, height: barH - 2, borderRadius: 7, background: c,
+                        boxShadow: k === vals.length - 1 ? `0 0 18px ${c}66` : "none" }} />
+                      <div style={{ color: k === vals.length - 1 ? "white" : C.muted, fontSize: Math.min(28, barH + 6), fontWeight: 700, opacity: p, fontVariantNumeric: "tabular-nums" }}>
+                        {(v * p).toFixed(s.unit === "%" ? 1 : 0)}{s.unit ?? ""}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {s.note && (
+        <Rise delay={s.voice * fps * 0.7}>
+          <div style={{ position: "absolute", top: 875, left: 140, right: 140, textAlign: "center", color: C.warn, fontSize: 30, fontWeight: 700 }}>{s.note}</div>
+        </Rise>
+      )}
+    </AbsoluteFill>
+  );
+};
+
+const JsonScene: React.FC<{ s: DemoScene }> = ({ s }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const raw = s.raw ?? "";
+  const json = s.json ?? "";
+  const pii = s.pii ?? [];
+  const scanT = interpolate(frame, [15, 15 + fps * 2.5], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const chars = Math.round(interpolate(frame, [fps * 2.5, s.voice * fps * 0.85], [0, json.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  const parts: { t: string; hit: boolean }[] = [];
+  let rest = raw;
+  while (rest) {
+    let best = -1, hit = "";
+    for (const p of pii) { const i = rest.indexOf(p); if (i >= 0 && (best < 0 || i < best)) { best = i; hit = p; } }
+    if (best < 0) { parts.push({ t: rest, hit: false }); break; }
+    if (best > 0) parts.push({ t: rest.slice(0, best), hit: false });
+    parts.push({ t: hit, hit: true });
+    rest = rest.slice(best + hit.length);
+  }
+  const colorize = (line: string) => {
+    const m = line.match(/^(\s*)("[^"]+")(:\s*)(.*)$/);
+    if (!m) return <span>{line}</span>;
+    const val = m[4];
+    const vc = val.includes("REDACTED") ? C.good : val.startsWith('"') ? "#fda4af" : C.warn;
+    return <span>{m[1]}<span style={{ color: C.accent }}>{m[2]}</span>{m[3]}<span style={{ color: vc }}>{val}</span></span>;
+  };
+  const panel: React.CSSProperties = { background: "#0b1222", borderRadius: 22, padding: "26px 30px", fontFamily: MONO, fontSize: 25,
+    lineHeight: 1.45, whiteSpace: "pre-wrap", wordBreak: "break-word", border: "1px solid rgba(148,163,184,0.2)", height: 620, overflow: "hidden" };
+  return (
+    <AbsoluteFill>
+      <Kicker text={s.kicker} title={s.title} />
+      <div style={{ position: "absolute", top: 300, left: 110, right: 110, display: "flex", gap: 34 }}>
+        <Rise delay={4} style={{ flex: 1 }}>
+          <div style={{ color: C.bad, fontSize: 28, fontWeight: 800, marginBottom: 12 }}>INPUT · raw incident log</div>
+          <div style={{ ...panel, color: C.text, position: "relative" }}>
+            {parts.map((p, i) => p.hit
+              ? <span key={i} style={{ background: `rgba(248,113,113,${0.45 * scanT})`, color: scanT > 0.5 ? "#fecaca" : C.text, borderRadius: 4 }}>{p.t}</span>
+              : <span key={i}>{p.t}</span>)}
+            <div style={{ position: "absolute", left: 0, right: 0, top: `${scanT * 100}%`, height: 4, background: C.accent,
+              boxShadow: "0 0 24px #38bdf8", opacity: scanT < 1 ? 1 : 0 }} />
+          </div>
+        </Rise>
+        <Rise delay={12} style={{ flex: 1.15 }}>
+          <div style={{ color: C.good, fontSize: 28, fontWeight: 800, marginBottom: 12 }}>OUTPUT · strict JSON, nothing leaves the laptop</div>
+          <div style={{ ...panel, color: C.text }}>
+            {json.slice(0, chars).split("\n").map((l, i) => <div key={i}>{colorize(l)}</div>)}
+            <span style={{ background: C.accent, opacity: frame % 20 < 10 ? 1 : 0 }}>&nbsp;</span>
+          </div>
+        </Rise>
+      </div>
+    </AbsoluteFill>
+  );
+};
+
 // ------------------------------------------------------------------ composition
-const SceneView: React.FC<{ s: DemoScene; index: number; total: number; videoNo: number }> = ({ s, index, total, videoNo }) => {
+const SceneView: React.FC<{ s: DemoScene; index: number; total: number; videoNo: number; dir: string }> = ({ s, index, total, videoNo, dir }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const dur = Math.round(s.seconds * fps);
@@ -383,10 +586,14 @@ const SceneView: React.FC<{ s: DemoScene; index: number; total: number; videoNo:
     s.kind === "cards" ? <Cards s={s} /> :
     s.kind === "bars" ? <Bars s={s} /> :
     s.kind === "platforms" ? <Platforms s={s} /> :
-    s.kind === "timing" ? <Timing s={s} /> : <Outro s={s} />;
+    s.kind === "timing" ? <Timing s={s} /> :
+    s.kind === "counters" ? <Counters s={s} /> :
+    s.kind === "funnel" ? <Funnel s={s} /> :
+    s.kind === "hbars" ? <HBars s={s} /> :
+    s.kind === "json" ? <JsonScene s={s} /> : <Outro s={s} />;
   return (
     <AbsoluteFill style={{ fontFamily: SANS }}>
-      <Audio src={staticFile("demo/whoosh.wav")} volume={0.35} />
+      <Audio src={staticFile(`${dir}/whoosh.wav`)} volume={0.35} />
       <Sequence from={lead}>
         <Audio src={staticFile(s.audio)} />
         <Captions caps={s.captions} />
@@ -406,11 +613,11 @@ export const DemoVideo: React.FC<{ data: DemoData | null }> = ({ data }) => {
   return (
     <AbsoluteFill>
       <Backdrop />
-      <Audio src={staticFile("demo/pad.wav")} volume={0.55} />
+      <Audio src={staticFile(`${data.dir ?? "demo"}/pad.wav`)} volume={0.55} />
       <Series>
         {data.scenes.map((s, i) => (
           <Series.Sequence key={i} durationInFrames={Math.round(s.seconds * fps)}>
-            <SceneView s={s} index={i} total={data.scenes.length} videoNo={videoNos[i]} />
+            <SceneView s={s} index={i} total={data.scenes.length} videoNo={videoNos[i]} dir={data.dir ?? "demo"} />
           </Series.Sequence>
         ))}
       </Series>

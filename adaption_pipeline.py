@@ -43,6 +43,10 @@ ADAPTED_DIR = ART / "adapted"
 TRAIN = Path("data/train_sft.jsonl")
 REJECTED = Path("data/rejected_rows.jsonl")
 AUG = Path("data/seed_contracts_aug.jsonl")
+SLA03 = Path("data/seed_sla03_targeted.jsonl")  # v2: targeted SLA-03 contrastive rows
+PROBE = Path("data/probe_sla03.jsonl")  # v2: fresh SLA-03 test set, must never leak into training
+TARGETED_V2 = Path("data/seed_targeted_v2.jsonl")  # v2: SLA-01 / DPDP-01 contrastive rows
+PROBE_V2 = Path("data/probe_v2.jsonl")  # v2: fresh SLA-01 / DPDP-01 test set
 MIN_SFT_ROWS = 1000  # AutoScientist minimum for SFT
 
 # --------------------------------------------------------------------------- #
@@ -111,6 +115,7 @@ def adapt_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "expand": {"similar_rows": args.similar_rows, "domain_rows": args.domain_rows, "general_rows": 0},
         "job_specification": {
             "idempotency_key": f"auditguard-adapt-{PROMPT_VERSION}-{args.similar_rows}-{args.domain_rows}"
+            + ("" if args.seeds_tag == "adaption_seeds" else f"-{args.seeds_tag}"),  # v1 key unchanged
         },
     }
     if args.translate:
@@ -293,6 +298,9 @@ def cmd_clean(args: argparse.Namespace) -> None:
     rows = [row for path in sorted(ADAPTED_DIR.glob("*.jsonl")) for row in read_jsonl(path)]
     seeds = read_jsonl(SEEDS)
     holdout_grams = [_ngrams(EvalRecord.model_validate_json(json.dumps(r)).input_text) for r in read_jsonl(HOLDOUT)]
+    for probe in (PROBE, PROBE_V2):  # the fresh probes are test sets too
+        if probe.exists():
+            holdout_grams += [_ngrams(EvalRecord.model_validate_json(json.dumps(r)).input_text) for r in read_jsonl(probe)]
     if rows:
         print(f"adapted columns: {sorted(rows[0])}")
 
@@ -305,6 +313,8 @@ def cmd_clean(args: argparse.Namespace) -> None:
     candidates = [(f"seed:{s['id']}", s["document"], s["completion"]) for s in seeds]
     # Local seed-template contract augmentation (fills rules Adaption Expand under-produced).
     candidates += [(f"local_aug:{s['id']}", s["document"], s["completion"]) for s in read_jsonl(AUG) if AUG.exists()] if AUG.exists() else []
+    candidates += [(f"local_sla03:{s['id']}", s["document"], s["completion"]) for s in read_jsonl(SLA03)] if SLA03.exists() else []
+    candidates += [(f"local_v2:{s['id']}", s["document"], s["completion"]) for s in read_jsonl(TARGETED_V2)] if TARGETED_V2.exists() else []
     for i, r in enumerate(rows):
         doc = _pick(r, _PROMPT_KEYS)
         candidates.append((f"adapted:{r.get('expand_row_source') or 'seed'}:{i}", doc and undouble(doc), _pick(r, _COMPLETION_KEYS)))
@@ -462,6 +472,7 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--estimate", action="store_true")
     a.add_argument("--similar-rows", type=int, default=1500)
     a.add_argument("--domain-rows", type=int, default=0)
+    a.add_argument("--seeds-tag", default="adaption_seeds", help="part of the idempotency key: which seed set this run expands")
     a.add_argument("--translate", nargs="*", default=None, help="language codes, e.g. hi ta")
     a.add_argument("--translate-rate", type=float, default=0.1)
     a.set_defaults(fn=cmd_adapt)
